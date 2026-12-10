@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { api, resetDemoData } from "./api.ts";
+
+const call = (path, method = "GET", body) =>
+  api(path, "701-DEMO", {
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+test("demo seeds 64 PCs and four zones without a server", async () => {
+  resetDemoData();
+  const [pcs, zones] = await Promise.all([call("/venue/pcs"), call("/venue/zones")]);
+  assert.equal(pcs.length, 64);
+  assert.deepEqual(zones.map((zone) => zone.monitor_hz), [165, 320, 420, 500]);
+});
+
+test("cashier shift can close and reopen", async () => {
+  resetDemoData();
+  const initial = await call("/cashier-shifts/current");
+  assert.equal(initial.status, "open");
+  await call(`/cashier-shifts/${initial.id}/close`, "POST", { actual_cash: 500000, actual_card: 240000 });
+  assert.equal(await call("/cashier-shifts/current"), null);
+  const reopened = await call("/cashier-shifts", "POST", { opening_cash: 200000 });
+  assert.equal(reopened.status, "open");
+  assert.equal(reopened.opening_cash, 200000);
+});
+
+test("10-PC session marks exactly one complimentary PC", async () => {
+  resetDemoData();
+  const pcIds = [1, 3, 5, 7, 9, 11, 13, 15, 19, 21];
+  const result = await call("/session-groups", "POST", { pc_ids: pcIds, duration_minutes: 60 });
+  assert.equal(result.group_size, 10);
+  assert.equal(result.complimentary_pc_id, 21);
+  const sessions = await call("/sessions/active");
+  assert.equal(sessions.filter((session) => session.group_id === result.id && session.is_complimentary).length, 1);
+});
+
+test("complimentary PC cannot receive an add-on service sale", async () => {
+  resetDemoData();
+  const result = await call("/session-groups", "POST", {
+    pc_ids: [1, 3, 5, 7, 9, 11, 13, 15, 19, 21],
+    duration_minutes: 60,
+  });
+  const sessions = await call("/sessions/active");
+  const freeSession = sessions.find((session) => session.group_id === result.id && session.is_complimentary);
+  const productsBefore = await call("/services/products");
+  await assert.rejects(
+    call("/services/sales", "POST", {
+      lines: [{ product_id: 1, quantity: 1 }],
+      pc_session_id: freeSession.id,
+      payment_method: "cash",
+    }),
+    /bepul PC/,
+  );
+  const productsAfter = await call("/services/products");
+  assert.equal(productsAfter.find((product) => product.id === 1).stock_quantity,
+    productsBefore.find((product) => product.id === 1).stock_quantity);
+});
+
+test("customer bonus is spent before paid balance", async () => {
+  resetDemoData();
+  await call("/customers/3/top-ups", "POST", { paid_amount: 100000, payment_method: "cash" });
+  await call("/services/sales", "POST", {
+    lines: [{ product_id: 1, quantity: 1 }],
+    customer_id: 3,
+    payment_method: "balance",
+  });
+  const customers = await call("/customers");
+  const customer = customers.find((item) => item.id === 3);
+  assert.equal(customer.bonus_balance, 0);
+  assert.equal(customer.paid_balance, 98000);
+});
+
+test("PC commands update simulated online and operational states", async () => {
+  resetDemoData();
+  await call("/venue/pcs/1/commands", "POST", { command_type: "lock" });
+  let pc = (await call("/venue/pcs")).find((item) => item.id === 1);
+  assert.equal(pc.operational_status, "locked");
+  await call("/venue/pcs/1/commands", "POST", { command_type: "shutdown" });
+  pc = (await call("/venue/pcs")).find((item) => item.id === 1);
+  assert.equal(pc.connection_status, "offline");
+  await call("/venue/pcs/1/wake", "POST");
+  pc = (await call("/venue/pcs")).find((item) => item.id === 1);
+  assert.equal(pc.connection_status, "online");
+  assert.equal(pc.operational_status, "active");
+});
