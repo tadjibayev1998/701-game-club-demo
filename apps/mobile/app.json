@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "701 Game Club",
+    "slug": "701-game-club-mobile",
+    "scheme": "701gameclub",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "uz.gameclub701.mobile"
+    },
+    "android": {
+      "package": "uz.gameclub701.mobile",
+      "permissions": []
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "experiments": {
+      "baseUrl": "/701-game-club-demo"
+    }
+  }
+}
