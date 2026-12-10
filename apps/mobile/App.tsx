@@ -1,0 +1,1051 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  Platform,
+  RefreshControl,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import * as SecureStore from "expo-secure-store";
+import { DEFAULT_API_BASE_URL, api, resetDemoData } from "./api";
+
+async function getStoredValue(key: string): Promise<string | null> {
+  if (Platform.OS === "web") return typeof window === "undefined" ? null : window.localStorage.getItem(key);
+  return SecureStore.getItemAsync(key);
+}
+async function setStoredValue(key: string, value: string): Promise<void> {
+  if (Platform.OS === "web") { if (typeof window !== "undefined") window.localStorage.setItem(key, value); return; }
+  await SecureStore.setItemAsync(key, value);
+}
+async function deleteStoredValue(key: string): Promise<void> {
+  if (Platform.OS === "web") { if (typeof window !== "undefined") window.localStorage.removeItem(key); return; }
+  await SecureStore.deleteItemAsync(key);
+}
+
+type User = { id: number; username: string; full_name: string; role: string };
+type Zone = { id: number; code: string; name: string; monitor_hz: number };
+type PC = { id: number; pc_number: number; display_name: string; zone_id: number | null; connection_status: string; operational_status: string };
+type Session = { id: number; group_id: number; pc_id: number; pc_number: number; customer_id: number | null; started_at: string; expires_at: string | null; is_complimentary: boolean; status: string };
+type Customer = { id: number; full_name: string; phone: string; customer_type: string; paid_balance: number; bonus_balance: number; is_active: boolean };
+type Shift = { id: number; status: string; opening_cash: number; expected_cash: number | null; expected_card: number | null; actual_cash: number | null; actual_card: number | null };
+type TopUpTier = { id: number; customer_type: string; paid_amount: number; bonus_amount: number; is_active: boolean };
+type ServiceProduct = { id: number; name: string; category: string; sale_price: number; stock_quantity: number; low_stock: boolean; is_active: boolean };
+type ExpenseRecord = { id: number; category: string; description: string; amount: number; payment_method: string; created_at: string };
+type ZoneHourlyRate = { id: number; zone_id: number; period_code: string; period_name: string; hourly_rate: number; currency: string; is_active: boolean };
+type StaffUser = { id: number; username: string; full_name: string; role: string; is_active: boolean; created_at: string };
+type AuditEntry = { id: number; actor_user_id: number | null; action: string; entity_type: string; entity_id: string | null; details: string; created_at: string };
+type InventoryAlerts = { low_stock: ServiceProduct[]; expired: ServiceProduct[]; expiring_soon: ServiceProduct[] };
+type Report = {
+  actual_receipts: { cash: number; card: number; total: number; customer_top_up_receipts: number };
+  earned_revenue: { pc_sessions: number; service_sales: number; service_gross_profit: number };
+  bonus_ledger: { granted: number; used: number };
+  expenses: { total: number };
+  estimated_operating_profit: number;
+};
+type Page = "overview" | "pcs" | "customers" | "services" | "tariffs" | "team" | "finance";
+const normalizeApiBase = (value: string) => {
+  const parsed = new URL(value.trim());
+  if (!["http:", "https:"].includes(parsed.protocol) || !parsed.host) {
+    throw new Error("API manzili http:// yoki https:// bilan boshlanishi kerak.");
+  }
+  return parsed.toString().replace(/\/+$/, "");
+};
+const money = (value: number) => new Intl.NumberFormat("uz-UZ").format(value) + " so'm";
+const todayDateInput = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+
+export default function App() {
+  const [token, setToken] = useState<string | null>(null);
+  const [apiBase, setApiBase] = useState(DEFAULT_API_BASE_URL);
+  const [user, setUser] = useState<User | null>(null);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [pcs, setPcs] = useState<PC[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [report, setReport] = useState<Report | null>(null);
+  const [reportStart, setReportStart] = useState(todayDateInput());
+  const [reportEnd, setReportEnd] = useState(todayDateInput());
+  const [shift, setShift] = useState<Shift | null>(null);
+  const [topUpTiers, setTopUpTiers] = useState<TopUpTier[]>([]);
+  const [products, setProducts] = useState<ServiceProduct[]>([]);
+  const [inventoryAlerts, setInventoryAlerts] = useState<InventoryAlerts>({ low_stock: [], expired: [], expiring_soon: [] });
+  const [productEditPrice, setProductEditPrice] = useState("");
+  const [productEditThreshold, setProductEditThreshold] = useState("");
+  const [productEditExpiry, setProductEditExpiry] = useState("");
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
+  const [zoneRates, setZoneRates] = useState<ZoneHourlyRate[]>([]);
+  const [staffUsers, setStaffUsers] = useState<StaffUser[]>([]);
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
+  const [staffUsername, setStaffUsername] = useState("");
+  const [staffFullName, setStaffFullName] = useState("");
+  const [staffPassword, setStaffPassword] = useState("");
+  const [staffRole, setStaffRole] = useState<"admin" | "manager" | "cashier">("cashier");
+  const [tariffAmount, setTariffAmount] = useState("");
+  const [productName, setProductName] = useState("");
+  const [productCategory, setProductCategory] = useState<"drink" | "sweet">("drink");
+  const [productCost, setProductCost] = useState("0");
+  const [productPrice, setProductPrice] = useState("");
+  const [stockQuantity, setStockQuantity] = useState("1");
+  const [stockUnitCost, setStockUnitCost] = useState("0");
+  const [stockAdjustmentDelta, setStockAdjustmentDelta] = useState("1");
+  const [stockAdjustmentReason, setStockAdjustmentReason] = useState("");
+  const [serviceQuantity, setServiceQuantity] = useState("1");
+  const [serviceCustomerId, setServiceCustomerId] = useState("");
+  const [serviceSessionId, setServiceSessionId] = useState("");
+  const [servicePaymentMethod, setServicePaymentMethod] = useState<"cash" | "card" | "balance">("cash");
+  const [expenseCategory, setExpenseCategory] = useState<"rent" | "electricity" | "repairs" | "tax" | "other">("other");
+  const [expenseDescription, setExpenseDescription] = useState("");
+  const [expenseAmount, setExpenseAmount] = useState("");
+  const [expensePaymentMethod, setExpensePaymentMethod] = useState<"cash" | "card">("cash");
+  const [openingCash, setOpeningCash] = useState("0");
+  const [actualCash, setActualCash] = useState("");
+  const [actualCard, setActualCard] = useState("");
+  const [discrepancyReason, setDiscrepancyReason] = useState("");
+  const [newCustomerName, setNewCustomerName] = useState("");
+  const [newCustomerPhone, setNewCustomerPhone] = useState("");
+  const [topUpAmount, setTopUpAmount] = useState("30000");
+  const [topUpMethod, setTopUpMethod] = useState<"cash" | "card">("cash");
+  const [sessionDuration, setSessionDuration] = useState("60");
+  const [sessionCustomerId, setSessionCustomerId] = useState("");
+  const [sessionPaymentMethod, setSessionPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
+  const [selectedPcIds, setSelectedPcIds] = useState<number[]>([]);
+  const [page, setPage] = useState<Page>("overview");
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const idempotencyCache = useRef<Record<string, string>>({});
+
+  const loadData = useCallback(async (authToken: string) => {
+    const [zoneData, pcData, sessionData, shiftData] = await Promise.all([
+      api<Zone[]>("/venue/zones", authToken, {}, apiBase),
+      api<PC[]>("/venue/pcs", authToken, {}, apiBase),
+      api<Session[]>("/sessions/active", authToken, {}, apiBase),
+      api<Shift | null>("/cashier-shifts/current", authToken, {}, apiBase),
+    ]);
+    setZones(zoneData);
+    setPcs(pcData);
+    setSessions(sessionData);
+    setShift(shiftData);
+  }, [apiBase]);
+
+  const loadCustomers = useCallback(async () => {
+    if (!token) return;
+    const [customerData, tierData] = await Promise.all([
+      api<Customer[]>("/customers", token, {}, apiBase),
+      api<TopUpTier[]>("/customers/top-up-tiers", token, {}, apiBase),
+    ]);
+    setCustomers(customerData);
+    setTopUpTiers(tierData);
+  }, [token, apiBase]);
+
+  const loadTeam = useCallback(async () => {
+    if (!token || !user || !["admin", "manager"].includes(user.role)) return;
+    const [staffData, auditData] = await Promise.all([
+      api<StaffUser[]>("/auth/users", token, {}, apiBase),
+      api<AuditEntry[]>("/auth/audit?limit=50", token, {}, apiBase),
+    ]);
+    setStaffUsers(staffData);
+    setAuditEntries(auditData);
+  }, [token, apiBase, user]);
+
+  const loadZoneRates = useCallback(async () => {
+    if (!token) return;
+    setZoneRates(await api<ZoneHourlyRate[]>("/venue/zone-rates", token, {}, apiBase));
+  }, [token, apiBase]);
+
+  const loadProducts = useCallback(async () => {
+    if (!token) return;
+    const [productData, alertData] = await Promise.all([
+      api<ServiceProduct[]>("/services/products", token, {}, apiBase),
+      api<InventoryAlerts>("/services/alerts", token, {}, apiBase),
+    ]);
+    setProducts(productData);
+    setInventoryAlerts(alertData);
+  }, [token, apiBase]);
+
+  const loadExpenses = useCallback(async () => {
+    if (!token || !user || !["admin", "manager"].includes(user.role)) return;
+    setExpenses(await api<ExpenseRecord[]>("/finance/expenses", token, {}, apiBase));
+  }, [token, apiBase, user]);
+
+  const loadReport = useCallback(async () => {
+    if (!token) return;
+    const start = new Date(`${reportStart}T00:00:00`);
+    const end = new Date(`${reportEnd}T00:00:00`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+      throw new Error("Hisobot sanalari noto'g'ri yoki boshlanish sanasi tugash sanasidan keyin.");
+    }
+    end.setDate(end.getDate() + 1);
+    const query = new URLSearchParams({ start_at: start.toISOString(), end_at: end.toISOString() });
+    setReport(await api<Report>(`/finance/reports/overview?${query.toString()}`, token, {}, apiBase));
+  }, [token, apiBase, reportStart, reportEnd]);
+
+  useEffect(() => {
+    Promise.all([
+      getStoredValue("701_staff_token"),
+      getStoredValue("701_api_base_url"),
+    ]).then(([savedToken, savedApiBase]) => {
+      if (savedApiBase) setApiBase(savedApiBase);
+      if (savedToken) setToken(savedToken);
+    }).catch(() => setError("Saqlangan sozlamalarni o'qib bo'lmadi."));
+  }, []);
+
+  useEffect(() => {
+    if (!token || !apiBase) return;
+    api<User>("/auth/me", token, {}, apiBase).then(setUser).catch(async () => {
+      await deleteStoredValue("701_staff_token");
+      setToken(null);
+      setUser(null);
+    });
+  }, [token, apiBase]);
+
+  useEffect(() => {
+    if (token && user) {
+      loadData(token).catch((e) => setError(e.message));
+    }
+  }, [token, user, loadData]);
+
+  useEffect(() => {
+    if (page === "customers") loadCustomers().catch((e) => setError(e.message));
+    if (page === "services") loadProducts().catch((e) => setError(e.message));
+    if (page === "tariffs" && user?.role === "admin") loadZoneRates().catch((e) => setError(e.message));
+    if (page === "team" && user && ["admin", "manager"].includes(user.role)) loadTeam().catch((e) => setError(e.message));
+    if (page === "finance") {
+      loadReport().catch((e) => setError(e.message));
+      loadExpenses().catch((e) => setError(e.message));
+    }
+  }, [page, loadCustomers, loadProducts, loadZoneRates, loadTeam, loadReport, loadExpenses, user]);
+
+  const zoneById = useMemo(() => new Map(zones.map((zone) => [zone.id, zone])), [zones]);
+  const filteredCustomers = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return customers;
+    return customers.filter((customer) =>
+      customer.full_name.toLowerCase().includes(query) || customer.phone.includes(query)
+    );
+  }, [customers, search]);
+
+  function handleDemoLogin() {
+    void deleteStoredValue("701_staff_token");
+    resetDemoData();
+    setError("");
+    setPage("overview");
+    setSearch("");
+    setCustomers([]);
+    setProducts([]);
+    setExpenses([]);
+    setStaffUsers([]);
+    setAuditEntries([]);
+    setZoneRates([]);
+    setReport(null);
+    setToken("701-DEMO");
+    setUser({ id: 1, username: "demo-admin", full_name: "Demo Administrator", role: "admin" });
+  }
+
+  async function handleResetDemo() {
+    Alert.alert("Demo ma’lumotlarini tiklash", "Barcha demo amallari boshlang‘ich holatga qaytariladi. Davom etilsinmi?", [
+      { text: "Bekor qilish", style: "cancel" },
+      { text: "Tiklash", style: "destructive", onPress: () => {
+        resetDemoData();
+        setError("");
+        setPage("overview");
+        void loadData("701-DEMO").then(() => {
+          setCustomers([]); setProducts([]); setExpenses([]); setReport(null);
+        }).catch((e) => setError(e instanceof Error ? e.message : "Demo tiklanmadi"));
+      } },
+    ]);
+  }
+
+  async function handleLogin() {
+    setBusy(true);
+    setError("");
+    try {
+      const normalizedApiBase = normalizeApiBase(apiBase);
+      await setStoredValue("701_api_base_url", normalizedApiBase);
+      setApiBase(normalizedApiBase);
+      const result = await api<{ access_token: string }>("/auth/login", null, {
+        method: "POST",
+        body: JSON.stringify({ username: username.trim(), password }),
+      }, normalizedApiBase);
+      await setStoredValue("701_staff_token", result.access_token);
+      setPassword("");
+      setToken(result.access_token);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Tizimga kirib bo'lmadi");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveApiBase() {
+    try {
+      const normalized = normalizeApiBase(apiBase);
+      await setStoredValue("701_api_base_url", normalized);
+      setApiBase(normalized);
+      setError("Server manzili saqlandi.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "API manzili noto'g'ri");
+    }
+  }
+
+  async function refreshAll() {
+    if (!token) return;
+    setRefreshing(true);
+    setError("");
+    try {
+      await loadData(token);
+      if (page === "customers") await loadCustomers();
+      if (page === "services") await loadProducts();
+      if (page === "tariffs" && user?.role === "admin") await loadZoneRates();
+      if (page === "team" && user && ["admin", "manager"].includes(user.role)) await loadTeam();
+      if (page === "finance") { await loadReport(); await loadExpenses(); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Yangilash amalga oshmadi");
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function logout() {
+    await deleteStoredValue("701_staff_token");
+    if (token === "701-DEMO") resetDemoData();
+    setToken(null);
+    setUser(null);
+    setZones([]);
+    setPcs([]);
+    setSessions([]);
+    setCustomers([]);
+    setTopUpTiers([]);
+    setProducts([]);
+    setInventoryAlerts({ low_stock: [], expired: [], expiring_soon: [] });
+    setExpenses([]);
+    setZoneRates([]);
+    setStaffUsers([]);
+    setAuditEntries([]);
+    setShift(null);
+    setReport(null);
+    setPage("overview");
+    setSearch("");
+  }
+
+  const makeIdempotencyKey = () => `701-mobile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+  async function getIdempotencyKey(scope: string) {
+    if (idempotencyCache.current[scope]) return idempotencyCache.current[scope];
+    const stored = await getStoredValue("701_pending_idempotency");
+    const pending = stored ? JSON.parse(stored) as Record<string, string> : {};
+    if (!pending[scope]) {
+      pending[scope] = makeIdempotencyKey();
+      await setStoredValue("701_pending_idempotency", JSON.stringify(pending));
+    }
+    idempotencyCache.current = pending;
+    return pending[scope];
+  }
+
+  async function clearIdempotencyKey(scope: string) {
+    const stored = await getStoredValue("701_pending_idempotency");
+    const pending = stored ? JSON.parse(stored) as Record<string, string> : {};
+    delete pending[scope];
+    idempotencyCache.current = pending;
+    await setStoredValue("701_pending_idempotency", JSON.stringify(pending));
+  }
+
+  async function handleCreateProduct() {
+    const price = Number(productPrice);
+    const cost = Number(productCost);
+    if (productName.trim().length < 2 || !Number.isSafeInteger(price) || price <= 0 || !Number.isSafeInteger(cost) || cost < 0) {
+      setError("Mahsulot nomi, tannarxi va sotuv narxini tekshiring.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      await api<ServiceProduct>("/services/products", token, {
+        method: "POST",
+        body: JSON.stringify({ name: productName.trim(), category: productCategory, purchase_cost: cost, sale_price: price }),
+      }, apiBase);
+      setProductName(""); setProductCost("0"); setProductPrice("");
+      await loadProducts();
+    } catch (e) { setError(e instanceof Error ? e.message : "Mahsulot yaratilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleUpdateProduct(product: ServiceProduct) {
+    const payload: Record<string, unknown> = {};
+    if (productEditPrice.trim()) {
+      const price = Number(productEditPrice);
+      if (!Number.isSafeInteger(price) || price <= 0) { setError("Sotuv narxi noto'g'ri."); return; }
+      payload.sale_price = price;
+    }
+    if (productEditThreshold.trim()) {
+      const threshold = Number(productEditThreshold);
+      if (!Number.isInteger(threshold) || threshold < 0) { setError("Kam qoldiq chegarasi noto'g'ri."); return; }
+      payload.low_stock_threshold = threshold;
+    }
+    if (productEditExpiry.trim()) {
+      const expiry = new Date(productEditExpiry);
+      if (Number.isNaN(expiry.getTime())) { setError("Yaroqlilik sanasi noto'g'ri."); return; }
+      payload.expires_at = expiry.toISOString();
+    }
+    if (!Object.keys(payload).length) { setError("Yangilash uchun narx, chegara yoki yaroqlilik sanasini kiriting."); return; }
+    setBusy(true); setError("");
+    try {
+      await api(`/services/products/${product.id}`, token, { method: "PATCH", body: JSON.stringify(payload) }, apiBase);
+      setProductEditPrice(""); setProductEditThreshold(""); setProductEditExpiry("");
+      await loadProducts();
+    } catch (e) { setError(e instanceof Error ? e.message : "Mahsulot yangilanmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleArchiveProduct(product: ServiceProduct) {
+    Alert.alert("Mahsulotni arxivlash", `${product.name} savdodan chiqariladi. Davom etilsinmi?`, [
+      { text: "Bekor qilish", style: "cancel" },
+      { text: "Arxivlash", style: "destructive", onPress: () => {
+        void (async () => {
+          setBusy(true); setError("");
+          try {
+            await api(`/services/products/${product.id}`, token, { method: "PATCH", body: JSON.stringify({ is_active: false }) }, apiBase);
+            await loadProducts();
+          } catch (e) { setError(e instanceof Error ? e.message : "Mahsulot arxivlanmadi"); }
+          finally { setBusy(false); }
+        })();
+      } },
+    ]);
+  }
+
+  async function handleReceiveStock(product: ServiceProduct) {
+    const quantity = Number(stockQuantity);
+    const unitCost = Number(stockUnitCost);
+    if (!Number.isInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(unitCost) || unitCost < 0) {
+      setError("Kirim miqdori va tannarxini tekshiring.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const scope = `stock-receipt:actor:${user?.id ?? "unknown"}:${product.id}:${quantity}:${unitCost}`;
+      const idempotencyKey = await getIdempotencyKey(scope);
+      await api(`/services/products/${product.id}/stock-receipts`, token, {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({ quantity, unit_cost: unitCost }),
+      }, apiBase);
+      await clearIdempotencyKey(scope);
+      await loadProducts();
+    } catch (e) { setError(e instanceof Error ? e.message : "Ombor kirimi bajarilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleAdjustStock(product: ServiceProduct) {
+    const delta = Number(stockAdjustmentDelta);
+    const reason = stockAdjustmentReason.trim();
+    if (!Number.isInteger(delta) || delta === 0 || delta < -100000 || delta > 100000 || reason.length < 3) {
+      setError("Ombor tuzatishi uchun nol bo'lmagan miqdor va kamida 3 belgili sabab kiriting.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const scope = `stock-adjustment:actor:${user?.id ?? "unknown"}:${product.id}:${delta}:${reason}`;
+      const idempotencyKey = await getIdempotencyKey(scope);
+      await api(`/services/products/${product.id}/adjustments`, token, {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({ quantity_delta: delta, reason }),
+      }, apiBase);
+      await clearIdempotencyKey(scope);
+      setStockAdjustmentReason("");
+      await loadProducts();
+    } catch (e) { setError(e instanceof Error ? e.message : "Ombor tuzatishi bajarilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleSellProduct(product: ServiceProduct) {
+    const quantity = Number(serviceQuantity);
+    const customerId = serviceCustomerId.trim() ? Number(serviceCustomerId) : null;
+    const sessionId = serviceSessionId.trim() ? Number(serviceSessionId) : null;
+    if (!Number.isInteger(quantity) || quantity <= 0 || (customerId !== null && (!Number.isInteger(customerId) || customerId <= 0)) || (sessionId !== null && (!Number.isInteger(sessionId) || sessionId <= 0))) {
+      setError("Savdo miqdori, mijoz ID yoki seans ID noto'g'ri.");
+      return;
+    }
+    if (!shift) { setError("Avval kassir smenasini oching."); return; }
+    if (servicePaymentMethod === "balance" && !customerId) { setError("Balans orqali to'lov uchun mijoz ID kiriting."); return; }
+    setBusy(true); setError("");
+    try {
+      const scope = `service-sale:actor:${user?.id ?? "unknown"}:${product.id}:${quantity}:${customerId ?? "walkin"}:${sessionId ?? "none"}:${servicePaymentMethod}`;
+      const idempotencyKey = await getIdempotencyKey(scope);
+      const result = await api<{ total_amount: number; replayed: boolean }>(
+        "/services/sales", token,
+        { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
+          body: JSON.stringify({
+            lines: [{ product_id: product.id, quantity }],
+            customer_id: customerId,
+            pc_session_id: sessionId,
+            payment_method: servicePaymentMethod,
+          }) },
+        apiBase,
+      );
+      Alert.alert("Savdo bajarildi", `Jami: ${money(result.total_amount)}`);
+      await clearIdempotencyKey(scope);
+      await loadProducts();
+    } catch (e) { setError(e instanceof Error ? e.message : "Savdo bajarilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCreateStaff() {
+    if (staffUsername.trim().length < 3 || staffFullName.trim().length < 2 || staffPassword.length < 12) {
+      setError("Login kamida 3, ism kamida 2, parol esa kamida 12 belgidan iborat bo'lishi kerak.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      await api<StaffUser>("/auth/users", token, {
+        method: "POST",
+        body: JSON.stringify({
+          username: staffUsername.trim(),
+          full_name: staffFullName.trim(),
+          password: staffPassword,
+          role: staffRole,
+        }),
+      }, apiBase);
+      setStaffUsername(""); setStaffFullName(""); setStaffPassword("");
+      await loadTeam();
+    } catch (e) { setError(e instanceof Error ? e.message : "Xodim yaratilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleUpdateTariff(rate: ZoneHourlyRate) {
+    const amount = Number(tariffAmount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) { setError("Tarif summasini musbat butun son sifatida kiriting."); return; }
+    setBusy(true); setError("");
+    try {
+      await api(`/venue/zone-rates/${rate.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ hourly_rate: amount }),
+      }, apiBase);
+      setTariffAmount("");
+      await loadZoneRates();
+    } catch (e) { setError(e instanceof Error ? e.message : "Tarif yangilanmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCreateExpense() {
+    const amount = Number(expenseAmount);
+    if (!Number.isSafeInteger(amount) || amount <= 0 || !expenseDescription.trim()) {
+      setError("Xarajat summasi va izohini kiriting.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const scope = `expense:actor:${user?.id ?? "unknown"}:${shift?.id ?? "unlinked"}:${expenseCategory}:${expenseDescription.trim()}:${amount}:${expensePaymentMethod}`;
+      const idempotencyKey = await getIdempotencyKey(scope);
+      await api("/finance/expenses", token, {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({
+          category: expenseCategory,
+          description: expenseDescription.trim(),
+          amount,
+          payment_method: expensePaymentMethod,
+          cashier_shift_id: shift?.id ?? null,
+        }),
+      }, apiBase);
+      setExpenseDescription(""); setExpenseAmount("");
+      await clearIdempotencyKey(scope);
+      await loadExpenses(); await loadReport();
+    } catch (e) { setError(e instanceof Error ? e.message : "Xarajat yozilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleOpenShift() {
+    setBusy(true); setError("");
+    try {
+      await api<Shift>("/cashier-shifts", token, { method: "POST", body: JSON.stringify({ opening_cash: Number(openingCash) }) }, apiBase);
+      await loadData(token!);
+    } catch (e) { setError(e instanceof Error ? e.message : "Smena ochilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCloseShift() {
+    if (!shift) return;
+    setBusy(true); setError("");
+    try {
+      await api<Shift>(`/cashier-shifts/${shift.id}/close`, token, {
+        method: "POST",
+        body: JSON.stringify({ actual_cash: Number(actualCash), actual_card: Number(actualCard), discrepancy_reason: discrepancyReason.trim() || null }),
+      }, apiBase);
+      setActualCash(""); setActualCard(""); setDiscrepancyReason("");
+      await loadData(token!);
+    } catch (e) { setError(e instanceof Error ? e.message : "Smena yopilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleStartGroup() {
+    if (![1, 5, 10].includes(selectedPcIds.length)) { setError("Seans uchun 1, 5 yoki 10 ta PC tanlang."); return; }
+    if (!shift) { setError("Avval kassir smenasini oching."); return; }
+    const duration = Number(sessionDuration);
+    if (!Number.isInteger(duration) || duration < 15 || duration > 720) { setError("Seans muddati 15–720 daqiqa bo'lishi kerak."); return; }
+    const customerId = sessionCustomerId.trim() ? Number(sessionCustomerId) : null;
+    if (customerId !== null && (!Number.isInteger(customerId) || customerId <= 0)) { setError("Mijoz ID noto'g'ri."); return; }
+    setBusy(true); setError("");
+    try {
+      const scope = `session-group:actor:${user?.id ?? "unknown"}:${[...selectedPcIds].sort((a, b) => a - b).join(",")}:${customerId ?? "walkin"}:${duration}`;
+      const idempotencyKey = await getIdempotencyKey(scope);
+      const result = await api<{ id: number; group_size: number; complimentary_pc_id: number | null }>(
+        "/session-groups", token,
+        { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
+          body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration }) },
+        apiBase,
+      );
+      const bonusPc = result.complimentary_pc_id ? pcs.find((pc) => pc.id === result.complimentary_pc_id)?.pc_number : null;
+      Alert.alert("Seans boshlandi", bonusPc ? `9+1: PC ${bonusPc} bepul tanlandi.` : `${result.group_size} ta PC uchun seans ochildi.`);
+      await clearIdempotencyKey(scope);
+      setSelectedPcIds([]);
+      await loadData(token!);
+    } catch (e) { setError(e instanceof Error ? e.message : "Seans boshlanmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCloseSession(session: Session, closeGroup = false) {
+    setBusy(true); setError("");
+    try {
+      const method = session.is_complimentary && !closeGroup ? null : sessionPaymentMethod === "balance" && !session.customer_id ? "cash" : sessionPaymentMethod;
+      if (closeGroup) {
+        await api(`/session-groups/${session.group_id}/close`, token, { method: "POST", body: JSON.stringify({ payment_method: method }) }, apiBase);
+      } else {
+        await api(`/sessions/${session.id}/close`, token, { method: "POST", body: JSON.stringify({ payment_method: method }) }, apiBase);
+      }
+      await loadData(token!);
+    } catch (e) { setError(e instanceof Error ? e.message : "Seans yopilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleExtendSession(session: Session) {
+    setBusy(true); setError("");
+    try {
+      const scope = `session-extension:actor:${user?.id ?? "unknown"}:${session.id}:60`;
+      const idempotencyKey = await getIdempotencyKey(scope);
+      await api(`/sessions/${session.id}/extend`, token, {
+        method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({ additional_minutes: 60 }),
+      }, apiBase);
+      await clearIdempotencyKey(scope);
+      await loadData(token!);
+    } catch (e) { setError(e instanceof Error ? e.message : "Seans uzaytirilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleTopUp(customer: Customer) {
+    const amount = Number(topUpAmount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) { setError("To'lov summasini to'g'ri kiriting."); return; }
+    if (!shift) { setError("Avval kassir smenasini oching."); return; }
+    setBusy(true); setError("");
+    try {
+      const scope = `top-up:actor:${user?.id ?? "unknown"}:${customer.id}:${amount}:${topUpMethod}`;
+      const idempotencyKey = await getIdempotencyKey(scope);
+      const result = await api<{ receipt_amount: number; bonus_granted: number }>(
+        `/customers/${customer.id}/top-ups`, token,
+        { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
+          body: JSON.stringify({ paid_amount: amount, payment_method: topUpMethod }) },
+        apiBase,
+      );
+      Alert.alert("To'lov qabul qilindi", `Chek: ${money(result.receipt_amount)} · Bonus: ${money(result.bonus_granted)}`);
+      await clearIdempotencyKey(scope);
+      await loadCustomers();
+    } catch (e) { setError(e instanceof Error ? e.message : "Balans to'ldirilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCreateCustomer() {
+    setBusy(true); setError("");
+    try {
+      await api<Customer>("/customers", token, { method: "POST", body: JSON.stringify({ full_name: newCustomerName.trim(), phone: newCustomerPhone.trim() }) }, apiBase);
+      setNewCustomerName(""); setNewCustomerPhone("");
+      await loadCustomers();
+    } catch (e) { setError(e instanceof Error ? e.message : "Mijoz yaratilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCustomerTypeChange(customer: Customer, customerType: "ordinary" | "vip") {
+    if (user?.role !== "admin" || customer.customer_type === customerType) return;
+    setBusy(true); setError("");
+    try {
+      await api<Customer>(`/customers/${customer.id}/type`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ customer_type: customerType }),
+      }, apiBase);
+      await loadCustomers();
+      Alert.alert("Saqlandi", `${customer.full_name} mijoz turi ${customerType === "vip" ? "VIP" : "Oddiy"} qilib o'zgartirildi.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "Mijoz turini o'zgartirib bo'lmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handlePcCommand(pc: PC, command: "lock" | "unlock" | "restart" | "shutdown" | "wake") {
+    const activeSession = sessions.find((session) => session.pc_id === pc.id);
+    const destructive = command === "restart" || command === "shutdown";
+    const submit = async () => {
+      setBusy(true); setError("");
+      try {
+        if (command === "wake") {
+          await api(`/venue/pcs/${pc.id}/wake`, token, { method: "POST" }, apiBase);
+        } else {
+          await api(`/venue/pcs/${pc.id}/commands`, token, {
+            method: "POST",
+            body: JSON.stringify({ command_type: command, confirm_active_session: destructive && Boolean(activeSession) }),
+          }, apiBase);
+        }
+        await loadData(token!);
+      } catch (e) { setError(e instanceof Error ? e.message : "PC buyrug'i yuborilmadi"); }
+      finally { setBusy(false); }
+    };
+    if (destructive) {
+      Alert.alert("Tasdiqlash", `PC ${pc.pc_number} ${command === "restart" ? "qayta ishga tushiriladi" : "o'chiriladi"}. Davom etilsinmi?`, [
+        { text: "Bekor qilish", style: "cancel" },
+        { text: "Tasdiqlash", style: "destructive", onPress: () => { void submit(); } },
+      ]);
+    } else { void submit(); }
+  }
+
+  if (!token || !user) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <StatusBar barStyle="light-content" />
+        <View style={styles.loginWrap}>
+          <Text style={styles.logo}>701</Text>
+          <Text style={styles.brand}>GAME CLUB</Text>
+          <Text style={styles.heading}>Boshqaruv paneli</Text>
+          <Text style={styles.muted}>Klub boshqaruv paneli. Haqiqiy serverga ulanmasdan ko‘rish uchun demo rejimini oching.</Text>
+          <Pressable style={[styles.primaryButton, { backgroundColor: "#38321a", marginTop: 18 }]} onPress={handleDemoLogin}>
+            <Text style={[styles.primaryText, { color: "#e8c82f" }]}>Demo rejimida ko‘rish</Text>
+          </Pressable>
+          <Text style={[styles.muted, { textAlign: "center", marginVertical: 12 }]}>— yoki klub serveriga kirish —</Text>
+          <TextInput style={styles.input} value={apiBase} onChangeText={setApiBase} placeholder="http://192.168.1.10:8000/api/v1" placeholderTextColor="#737d8c" autoCapitalize="none" />
+          <Pressable onPress={saveApiBase}><Text style={styles.link}>Server manzilini saqlash</Text></Pressable>
+          <TextInput style={styles.input} value={username} onChangeText={setUsername} placeholder="Login" placeholderTextColor="#737d8c" autoCapitalize="none" />
+          <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Parol" placeholderTextColor="#737d8c" secureTextEntry />
+          {!!error && <Text style={styles.error}>{error}</Text>}
+          {!apiBase && <Text style={styles.error}>Server API manzilini kiriting.</Text>}
+          <Pressable style={styles.primaryButton} onPress={handleLogin} disabled={busy || !apiBase || !username || !password}>
+            {busy ? <ActivityIndicator color="#171717" /> : <Text style={styles.primaryText}>Kirish</Text>}
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const active = sessions.length;
+  const canManagePC = user.role === "admin" || user.role === "manager";
+  const online = pcs.filter((pc) => pc.connection_status === "online").length;
+  const free = pcs.filter((pc) => pc.connection_status === "online" && pc.operational_status === "active" && !sessions.some((s) => s.pc_id === pc.id)).length;
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <StatusBar barStyle="light-content" />
+      <View style={styles.header}>
+        <View><Text style={styles.brand}>701 GAME CLUB</Text><Text style={styles.muted}>{user.full_name} · {user.role}</Text></View>
+        <View style={{ alignItems: "flex-end", gap: 8 }}>
+          {token === "701-DEMO" && <Pressable onPress={handleResetDemo}><Text style={[styles.logout, { color: "#e8c82f" }]}>Demo reset</Text></Pressable>}
+          <Pressable onPress={logout}><Text style={styles.logout}>Chiqish</Text></Pressable>
+        </View>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+        {(["overview", "pcs", "customers", "services", "tariffs", "team", "finance"] as Page[]).filter((key) => (key !== "finance" || canManagePC) && (key !== "tariffs" || user.role === "admin") && (key !== "team" || canManagePC)).map((key) => (
+          <Pressable key={key} onPress={() => setPage(key)} style={[styles.tab, page === key && styles.tabActive]}>
+            <Text style={[styles.tabText, page === key && styles.tabTextActive]}>{({ overview: "Umumiy", pcs: "PC", customers: "Mijozlar", services: "Savdo", tariffs: "Tarif", team: "Jamoa", finance: "Moliya" })[key]}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {token === "701-DEMO" && <View style={{ marginHorizontal: 12, marginTop: 10, padding: 10, borderRadius: 8, backgroundColor: "#38321a", borderWidth: 1, borderColor: "#77651e" }}><Text style={{ color: "#e8c82f", fontSize: 12, fontWeight: "800" }}>DEMO REJIMI · TEST MA’LUMOTLARI</Text><Text style={{ color: "#d6d0b4", fontSize: 11, marginTop: 3 }}>Bu amallar faqat telefon ichidagi vaqtinchalik demo ma’lumotlarini o‘zgartiradi. Klub serveriga ulanmagan.</Text></View>}
+      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor="#e8c82f" />}>
+        {!!error && <Text style={styles.error}>{error}</Text>}
+        {page === "overview" && <>
+          <Text style={styles.heading}>Umumiy ko'rinish</Text>
+          <View style={styles.metrics}>
+            <Metric label="Jami PC" value={String(pcs.length)} />
+            <Metric label="Band seans" value={String(active)} />
+            <Metric label="Bo'sh PC" value={String(free)} />
+            <Metric label="Online" value={String(online)} />
+          </View>
+          <Text style={styles.sectionTitle}>Kassir smenasi</Text>
+          {!shift ? <View style={styles.rowCard}>
+            <Text style={styles.muted}>Ochiq smena yo'q. Moliyaviy amallar uchun smena oching.</Text>
+            <TextInput style={styles.input} value={openingCash} onChangeText={setOpeningCash} keyboardType="numeric" placeholder="Boshlang'ich naqd pul" placeholderTextColor="#737d8c" />
+            <Pressable style={styles.primaryButton} onPress={handleOpenShift} disabled={busy}><Text style={styles.primaryText}>Smenani ochish</Text></Pressable>
+          </View> : <View style={styles.rowCard}>
+            <Text style={styles.cardTitle}>Smena #{shift.id} · OCHIQ</Text>
+            <Text style={styles.muted}>Kutilayotgan naqd: {money(shift.expected_cash ?? shift.opening_cash)} · Karta: {money(shift.expected_card ?? 0)}</Text>
+            <TextInput style={styles.input} value={actualCash} onChangeText={setActualCash} keyboardType="numeric" placeholder="Hisoblangan naqd pul" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={actualCard} onChangeText={setActualCard} keyboardType="numeric" placeholder="Hisoblangan karta" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={discrepancyReason} onChangeText={setDiscrepancyReason} placeholder="Farq bo'lsa, sababi" placeholderTextColor="#737d8c" />
+            <Pressable style={styles.secondaryButton} onPress={handleCloseShift} disabled={busy || actualCash.trim() === "" || actualCard.trim() === ""}><Text style={styles.buttonText}>Smenani yopish</Text></Pressable>
+          </View>}
+          <Text style={styles.sectionTitle}>Zonalar</Text>
+          {zones.map((zone) => <View key={zone.id} style={styles.rowCard}><Text style={styles.cardTitle}>{zone.name}</Text><Text style={styles.muted}>{zone.monitor_hz} Hz</Text></View>)}
+          <Text style={styles.sectionTitle}>Faol seanslar</Text>
+          {sessions.slice(0, 8).map((session) => <View key={session.id} style={styles.rowCard}><Text style={styles.cardTitle}>PC {session.pc_number}</Text><Text style={styles.muted}>Mijoz #{session.customer_id ?? "Walk-in"} · {session.expires_at ? new Date(session.expires_at).toLocaleTimeString() : "Vaqt cheklanmagan"}</Text></View>)}
+          {!sessions.length && <Text style={styles.muted}>Faol seans yo'q.</Text>}
+        </>}
+        {page === "pcs" && <>
+          <Text style={styles.heading}>Kompyuterlar</Text>
+          <View style={styles.rowCard}>
+            <Text style={styles.muted}>Seans muddati (15–720 daqiqa)</Text>
+            <TextInput style={styles.input} value={sessionDuration} onChangeText={setSessionDuration} keyboardType="numeric" />
+            <Text style={styles.muted}>Mijoz ID (ixtiyoriy)</Text>
+            <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
+            <Text style={styles.muted}>Yopishda hisob-kitob usuli</Text>
+            <View style={styles.buttonRow}>
+              <Pressable style={[styles.secondaryButton, sessionPaymentMethod === "cash" && styles.selectedButton]} onPress={() => setSessionPaymentMethod("cash")}><Text style={styles.buttonText}>Naqd</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, sessionPaymentMethod === "card" && styles.selectedButton]} onPress={() => setSessionPaymentMethod("card")}><Text style={styles.buttonText}>Karta</Text></Pressable>
+              {(!!sessionCustomerId.trim() || sessions.some((session) => session.customer_id !== null)) && <Pressable style={[styles.secondaryButton, sessionPaymentMethod === "balance" && styles.selectedButton]} onPress={() => setSessionPaymentMethod("balance")}><Text style={styles.buttonText}>Mijoz balansi</Text></Pressable>}
+            </View>
+            <Text style={styles.muted}>Tanlangan PC: {selectedPcIds.length} / 10 (1, 5 yoki 10 ta tanlang)</Text>
+            <Pressable style={styles.primaryButton} onPress={handleStartGroup} disabled={busy || !shift || ![1, 5, 10].includes(selectedPcIds.length)}><Text style={styles.primaryText}>Seansni boshlash ({selectedPcIds.length})</Text></Pressable>
+          </View>
+          {pcs.map((pc) => {
+            const zone = pc.zone_id ? zoneById.get(pc.zone_id) : null;
+            const session = sessions.find((item) => item.pc_id === pc.id);
+            return <View key={pc.id} style={styles.rowCard}>
+              <View style={styles.rowBetween}><Text style={styles.cardTitle}>PC {String(pc.pc_number).padStart(2, "0")}</Text><Text style={styles.status}>{session ? "BAND" : pc.connection_status === "online" ? "BO'SH" : "OFFLINE"}</Text></View>
+              <Text style={styles.muted}>{zone?.name ?? "Zona belgilanmagan"} · {pc.display_name}</Text>
+              {session ? <>
+                <Text style={styles.muted}>{session.is_complimentary ? "9+1 bepul PC" : "Faol seans"} · {session.expires_at ? new Date(session.expires_at).toLocaleTimeString() : "Cheklanmagan"}</Text>
+                <View style={styles.buttonRow}>
+                  <Pressable style={styles.secondaryButton} onPress={() => handleExtendSession(session)} disabled={busy}><Text style={styles.buttonText}>+60 daqiqa</Text></Pressable>
+                  <Pressable style={styles.secondaryButton} onPress={() => handleCloseSession(session)} disabled={busy}><Text style={styles.buttonText}>Yopish</Text></Pressable>
+                  {sessions.filter((item) => item.group_id === session.group_id).length > 1 && sessions.find((item) => item.group_id === session.group_id)?.id === session.id &&
+                    <Pressable style={styles.secondaryButton} onPress={() => handleCloseSession(session, true)} disabled={busy}><Text style={styles.buttonText}>Guruhni yopish</Text></Pressable>}
+                </View>
+              </> : <View style={styles.buttonRow}>
+                <Pressable style={[styles.secondaryButton, selectedPcIds.includes(pc.id) && styles.selectedButton]} onPress={() => setSelectedPcIds((current) => current.includes(pc.id) ? current.filter((id) => id !== pc.id) : current.length < 10 ? [...current, pc.id] : current)} disabled={busy || !shift || pc.connection_status !== "online" || pc.operational_status !== "active"}>
+                  <Text style={styles.buttonText}>{selectedPcIds.includes(pc.id) ? "Tanlovdan olish" : "Seans uchun tanlash"}</Text>
+                </Pressable>
+                {canManagePC && <Pressable style={styles.secondaryButton} onPress={() => handlePcCommand(pc, "wake")} disabled={busy}><Text style={styles.buttonText}>Wake</Text></Pressable>}
+              </View>}
+              {canManagePC && <View style={styles.buttonRow}>
+                <Pressable style={styles.secondaryButton} onPress={() => handlePcCommand(pc, "lock")} disabled={busy}><Text style={styles.buttonText}>Bloklash</Text></Pressable>
+                <Pressable style={styles.secondaryButton} onPress={() => handlePcCommand(pc, "unlock")} disabled={busy}><Text style={styles.buttonText}>Ochish</Text></Pressable>
+                <Pressable style={styles.secondaryButton} onPress={() => handlePcCommand(pc, "restart")} disabled={busy}><Text style={styles.buttonText}>Restart</Text></Pressable>
+                <Pressable style={styles.secondaryButton} onPress={() => handlePcCommand(pc, "shutdown")} disabled={busy}><Text style={styles.buttonText}>O'chirish</Text></Pressable>
+              </View>}
+            </View>;
+          })}
+        </>}
+        {page === "customers" && <>
+          <Text style={styles.heading}>Mijozlar</Text>
+          <View style={styles.rowCard}>
+            <Text style={styles.cardTitle}>Yangi mijoz</Text>
+            <TextInput style={styles.input} value={newCustomerName} onChangeText={setNewCustomerName} placeholder="Ism familiya" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={newCustomerPhone} onChangeText={setNewCustomerPhone} placeholder="Telefon raqam" placeholderTextColor="#737d8c" keyboardType="phone-pad" />
+            <Pressable style={styles.primaryButton} onPress={handleCreateCustomer} disabled={busy || newCustomerName.trim().length < 2 || newCustomerPhone.trim().length < 7}><Text style={styles.primaryText}>Mijozni saqlash</Text></Pressable>
+          </View>
+          <TextInput style={styles.input} value={search} onChangeText={setSearch} placeholder="Ism yoki telefon" placeholderTextColor="#737d8c" />
+          {filteredCustomers.map((customer) => <View key={customer.id} style={styles.rowCard}>
+            <Text style={styles.cardTitle}>{customer.full_name}</Text><Text style={styles.muted}>{customer.phone}</Text>
+            <Text style={styles.balance}>Asosiy: {money(customer.paid_balance)} · Bonus: {money(customer.bonus_balance)}</Text>
+            {user?.role === "admin" && <View style={styles.buttonRow}>
+              <Pressable style={[styles.secondaryButton, customer.customer_type === "ordinary" && styles.selectedButton]} onPress={() => handleCustomerTypeChange(customer, "ordinary")} disabled={busy}><Text style={styles.buttonText}>Oddiy</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, customer.customer_type === "vip" && styles.selectedButton]} onPress={() => handleCustomerTypeChange(customer, "vip")} disabled={busy}><Text style={styles.buttonText}>VIP</Text></Pressable>
+            </View>}
+            <Text style={styles.muted}>To'ldirish summasi (UZS)</Text>
+            <TextInput style={styles.input} value={topUpAmount} onChangeText={setTopUpAmount} keyboardType="numeric" />
+            <View style={styles.buttonRow}>
+              {topUpTiers.filter((tier) => tier.customer_type === customer.customer_type).map((tier) =>
+                <Pressable key={tier.id} style={styles.secondaryButton} onPress={() => setTopUpAmount(String(tier.paid_amount))}><Text style={styles.buttonText}>{money(tier.paid_amount)}</Text></Pressable>
+              )}
+            </View>
+            <View style={styles.buttonRow}>
+              <Pressable style={[styles.secondaryButton, topUpMethod === "cash" && styles.selectedButton]} onPress={() => setTopUpMethod("cash")}><Text style={styles.buttonText}>Naqd</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, topUpMethod === "card" && styles.selectedButton]} onPress={() => setTopUpMethod("card")}><Text style={styles.buttonText}>Karta</Text></Pressable>
+              <Pressable style={styles.primaryButton} onPress={() => handleTopUp(customer)} disabled={busy || !shift}><Text style={styles.primaryText}>Balansni to'ldirish</Text></Pressable>
+            </View>
+          </View>)}
+        </>}
+        {page === "services" && <>
+          <Text style={styles.heading}>Mahsulotlar va savdo</Text>
+          <View style={styles.rowCard}>
+            <Text style={styles.cardTitle}>Savdo sozlamalari</Text>
+            <TextInput style={styles.input} value={serviceQuantity} onChangeText={setServiceQuantity} keyboardType="numeric" placeholder="Miqdor" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={serviceCustomerId} onChangeText={setServiceCustomerId} keyboardType="numeric" placeholder="Mijoz ID (ixtiyoriy)" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={serviceSessionId} onChangeText={setServiceSessionId} keyboardType="numeric" placeholder="Faol seans ID (ixtiyoriy)" placeholderTextColor="#737d8c" />
+            <View style={styles.buttonRow}>
+              <Pressable style={[styles.secondaryButton, servicePaymentMethod === "cash" && styles.selectedButton]} onPress={() => setServicePaymentMethod("cash")}><Text style={styles.buttonText}>Naqd</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, servicePaymentMethod === "card" && styles.selectedButton]} onPress={() => setServicePaymentMethod("card")}><Text style={styles.buttonText}>Karta</Text></Pressable>
+              {!!serviceCustomerId.trim() && <Pressable style={[styles.secondaryButton, servicePaymentMethod === "balance" && styles.selectedButton]} onPress={() => setServicePaymentMethod("balance")}><Text style={styles.buttonText}>Mijoz balansi</Text></Pressable>}
+            </View>
+          </View>
+          {canManagePC && <View style={styles.rowCard}>
+            <Text style={styles.cardTitle}>Yangi mahsulot</Text>
+            <TextInput style={styles.input} value={productName} onChangeText={setProductName} placeholder="Mahsulot nomi" placeholderTextColor="#737d8c" />
+            <View style={styles.buttonRow}>
+              <Pressable style={[styles.secondaryButton, productCategory === "drink" && styles.selectedButton]} onPress={() => setProductCategory("drink")}><Text style={styles.buttonText}>Ichimlik</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, productCategory === "sweet" && styles.selectedButton]} onPress={() => setProductCategory("sweet")}><Text style={styles.buttonText}>Shirinlik</Text></Pressable>
+            </View>
+            <TextInput style={styles.input} value={productCost} onChangeText={setProductCost} keyboardType="numeric" placeholder="Tannarx" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={productPrice} onChangeText={setProductPrice} keyboardType="numeric" placeholder="Sotuv narxi" placeholderTextColor="#737d8c" />
+            <Pressable style={styles.primaryButton} onPress={handleCreateProduct} disabled={busy}><Text style={styles.primaryText}>Mahsulot yaratish</Text></Pressable>
+          </View>}
+          {(inventoryAlerts.low_stock.length > 0 || inventoryAlerts.expired.length > 0 || inventoryAlerts.expiring_soon.length > 0) && <View style={styles.rowCard}>
+            <Text style={styles.cardTitle}>Ombor ogohlantirishlari</Text>
+            <Text style={styles.muted}>Kam qoldi: {inventoryAlerts.low_stock.length} · Muddati o'tgan: {inventoryAlerts.expired.length} · Yaqinlashmoqda: {inventoryAlerts.expiring_soon.length}</Text>
+          </View>}
+          {products.filter((product) => product.is_active).map((product) => <View key={product.id} style={styles.rowCard}>
+            <View style={styles.rowBetween}><Text style={styles.cardTitle}>{product.name}</Text><Text style={styles.status}>{product.stock_quantity} dona</Text></View>
+            <Text style={styles.muted}>{product.category === "drink" ? "Ichimlik" : "Shirinlik"} · {money(product.sale_price)}{product.low_stock ? " · Kam qoldi" : ""}</Text>
+            <View style={styles.buttonRow}>
+              <Pressable style={styles.primaryButton} onPress={() => handleSellProduct(product)} disabled={busy || !shift || product.stock_quantity <= 0}><Text style={styles.primaryText}>Sotish</Text></Pressable>
+              {canManagePC && <>
+                <Pressable style={styles.secondaryButton} onPress={() => handleReceiveStock(product)} disabled={busy}><Text style={styles.buttonText}>Omborga kirim</Text></Pressable>
+                <Pressable style={styles.secondaryButton} onPress={() => handleAdjustStock(product)} disabled={busy}><Text style={styles.buttonText}>Qoldiqni tuzatish</Text></Pressable>
+                <Pressable style={styles.secondaryButton} onPress={() => handleUpdateProduct(product)} disabled={busy}><Text style={styles.buttonText}>Mahsulotni yangilash</Text></Pressable>
+                <Pressable style={styles.secondaryButton} onPress={() => handleArchiveProduct(product)} disabled={busy}><Text style={styles.buttonText}>Arxivlash</Text></Pressable>
+              </>}
+            </View>
+          </View>)}
+          {canManagePC && <View style={styles.rowCard}>
+            <Text style={styles.cardTitle}>Ombor kirimi — tanlangan qiymatlar</Text>
+            <TextInput style={styles.input} value={stockQuantity} onChangeText={setStockQuantity} keyboardType="numeric" placeholder="Miqdor" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={stockUnitCost} onChangeText={setStockUnitCost} keyboardType="numeric" placeholder="Bir dona tannarxi" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={stockAdjustmentDelta} onChangeText={setStockAdjustmentDelta} keyboardType="numeric" placeholder="Tuzatish miqdori (+/-)" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={stockAdjustmentReason} onChangeText={setStockAdjustmentReason} placeholder="Tuzatish sababi (majburiy)" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={productEditPrice} onChangeText={setProductEditPrice} keyboardType="numeric" placeholder="Yangi sotuv narxi (ixtiyoriy)" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={productEditThreshold} onChangeText={setProductEditThreshold} keyboardType="numeric" placeholder="Kam qoldiq chegarasi (ixtiyoriy)" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={productEditExpiry} onChangeText={setProductEditExpiry} placeholder="Yaroqlilik sanasi ISO (ixtiyoriy)" placeholderTextColor="#737d8c" />
+            <Text style={styles.muted}>Mahsulot kartasidagi kirim va tuzatish tugmalari yuqoridagi miqdor/sabab qiymatlarini ishlatadi.</Text>
+          </View>}
+        </>}
+        {page === "tariffs" && user.role === "admin" && <>
+          <Text style={styles.heading}>Zona tariflari</Text>
+          <View style={styles.rowCard}>
+            <Text style={styles.muted}>Yangi soatlik narx (UZS)</Text>
+            <TextInput style={styles.input} value={tariffAmount} onChangeText={setTariffAmount} keyboardType="numeric" placeholder="Masalan: 12000" placeholderTextColor="#737d8c" />
+            <Text style={styles.muted}>Har bir tarif kartasida yangilashni tasdiqlang. O'zgarish audit jurnaliga yoziladi.</Text>
+          </View>
+          {zoneRates.filter((rate) => rate.is_active).map((rate) => {
+            const zone = zoneById.get(rate.zone_id);
+            return <View key={rate.id} style={styles.rowCard}>
+              <Text style={styles.cardTitle}>{zone?.name ?? `Zona #${rate.zone_id}`} · {rate.period_name}</Text>
+              <Text style={styles.balance}>{money(rate.hourly_rate)} / soat</Text>
+              <Pressable style={styles.secondaryButton} onPress={() => handleUpdateTariff(rate)} disabled={busy || !tariffAmount.trim()}><Text style={styles.buttonText}>Tarifni yangilash</Text></Pressable>
+            </View>;
+          })}
+        </>}
+        {page === "team" && canManagePC && <>
+          <Text style={styles.heading}>Xodimlar va audit</Text>
+          {user.role === "admin" && <View style={styles.rowCard}>
+            <Text style={styles.cardTitle}>Yangi xodim</Text>
+            <TextInput style={styles.input} value={staffUsername} onChangeText={setStaffUsername} autoCapitalize="none" placeholder="Login" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={staffFullName} onChangeText={setStaffFullName} placeholder="F.I.Sh." placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={staffPassword} onChangeText={setStaffPassword} secureTextEntry placeholder="Parol (kamida 12 belgi)" placeholderTextColor="#737d8c" />
+            <View style={styles.buttonRow}>
+              <Pressable style={[styles.secondaryButton, staffRole === "cashier" && styles.selectedButton]} onPress={() => setStaffRole("cashier")}><Text style={styles.buttonText}>Kassir</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, staffRole === "manager" && styles.selectedButton]} onPress={() => setStaffRole("manager")}><Text style={styles.buttonText}>Menejer</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, staffRole === "admin" && styles.selectedButton]} onPress={() => setStaffRole("admin")}><Text style={styles.buttonText}>Admin</Text></Pressable>
+            </View>
+            <Pressable style={styles.primaryButton} onPress={handleCreateStaff} disabled={busy}><Text style={styles.primaryText}>Xodimni yaratish</Text></Pressable>
+          </View>}
+          <Text style={styles.sectionTitle}>Xodimlar ({staffUsers.length})</Text>
+          {staffUsers.map((staff) => <View key={staff.id} style={styles.rowCard}>
+            <Text style={styles.cardTitle}>{staff.full_name}</Text>
+            <Text style={styles.muted}>@{staff.username} · {staff.role} · {staff.is_active ? "Faol" : "Nofaol"}</Text>
+          </View>)}
+          <Text style={styles.sectionTitle}>So'nggi audit amallari</Text>
+          {auditEntries.map((entry) => <View key={entry.id} style={styles.rowCard}>
+            <Text style={styles.cardTitle}>{entry.action}</Text>
+            <Text style={styles.muted}>{entry.entity_type} #{entry.entity_id ?? "—"} · {new Date(entry.created_at).toLocaleString()}</Text>
+          </View>)}
+        </>}
+        {page === "finance" && <>
+          <Text style={styles.heading}>Moliya hisoboti</Text>
+          <View style={styles.rowCard}>
+            <Text style={styles.muted}>Hisobot davri (YYYY-MM-DD, oxirgi kun ham qo'shiladi)</Text>
+            <TextInput style={styles.input} value={reportStart} onChangeText={setReportStart} placeholder="Boshlanish sanasi" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={reportEnd} onChangeText={setReportEnd} placeholder="Tugash sanasi" placeholderTextColor="#737d8c" />
+            <Pressable style={styles.primaryButton} onPress={() => loadReport().catch((e) => setError(e.message))} disabled={busy}><Text style={styles.primaryText}>Hisobotni yangilash</Text></Pressable>
+          </View>
+          {!report ? <ActivityIndicator color="#e8c82f" /> : <>
+            <View style={styles.metrics}>
+              <Metric label="Naqd" value={money(report.actual_receipts.cash)} />
+              <Metric label="Karta" value={money(report.actual_receipts.card)} />
+              <Metric label="PC seans" value={money(report.earned_revenue.pc_sessions)} />
+              <Metric label="Operatsion foyda" value={money(report.estimated_operating_profit)} />
+            </View>
+            <View style={styles.rowCard}><Text style={styles.muted}>Mahsulot yalpi foydasi</Text><Text style={styles.cardTitle}>{money(report.earned_revenue.service_gross_profit)}</Text></View>
+            <View style={styles.rowCard}><Text style={styles.muted}>Xarajatlar</Text><Text style={styles.cardTitle}>{money(report.expenses.total)}</Text></View>
+            <View style={styles.rowCard}><Text style={styles.muted}>Bonus berildi / ishlatildi</Text><Text style={styles.cardTitle}>{money(report.bonus_ledger.granted)} / {money(report.bonus_ledger.used)}</Text></View>
+          </>}
+          <View style={styles.rowCard}>
+            <Text style={styles.cardTitle}>Xarajat qo'shish</Text>
+            <View style={styles.buttonRow}>
+              {(["rent", "electricity", "repairs", "tax", "other"] as const).map((category) =>
+                <Pressable key={category} style={[styles.secondaryButton, expenseCategory === category && styles.selectedButton]} onPress={() => setExpenseCategory(category)}><Text style={styles.buttonText}>{{ rent: "Ijara", electricity: "Elektr", repairs: "Ta'mir", tax: "Soliq", other: "Boshqa" }[category]}</Text></Pressable>
+              )}
+            </View>
+            <TextInput style={styles.input} value={expenseDescription} onChangeText={setExpenseDescription} placeholder="Xarajat izohi" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={expenseAmount} onChangeText={setExpenseAmount} keyboardType="numeric" placeholder="Summa (UZS)" placeholderTextColor="#737d8c" />
+            <View style={styles.buttonRow}>
+              <Pressable style={[styles.secondaryButton, expensePaymentMethod === "cash" && styles.selectedButton]} onPress={() => setExpensePaymentMethod("cash")}><Text style={styles.buttonText}>Naqd</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, expensePaymentMethod === "card" && styles.selectedButton]} onPress={() => setExpensePaymentMethod("card")}><Text style={styles.buttonText}>Karta</Text></Pressable>
+            </View>
+            <Pressable style={styles.primaryButton} onPress={handleCreateExpense} disabled={busy}><Text style={styles.primaryText}>Xarajatni saqlash</Text></Pressable>
+          </View>
+          <Text style={styles.sectionTitle}>So'nggi xarajatlar</Text>
+          {expenses.slice(0, 20).map((expense) => <View key={expense.id} style={styles.rowCard}>
+            <Text style={styles.cardTitle}>{expense.description}</Text>
+            <Text style={styles.muted}>{expense.category} · {expense.payment_method} · {new Date(expense.created_at).toLocaleDateString()}</Text>
+            <Text style={styles.balance}>{money(expense.amount)}</Text>
+          </View>)}
+        </>}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return <View style={styles.metric}><Text style={styles.metricValue}>{value}</Text><Text style={styles.metricLabel}>{label}</Text></View>;
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: "#101318" },
+  loginWrap: { flex: 1, justifyContent: "center", padding: 28 },
+  logo: { color: "#101318", backgroundColor: "#e8c82f", overflow: "hidden", borderRadius: 18, width: 76, height: 76, textAlign: "center", textAlignVertical: "center", fontSize: 30, fontWeight: "900", alignSelf: "center", marginBottom: 18 },
+  brand: { color: "#e8c82f", fontSize: 12, fontWeight: "900", letterSpacing: 2 },
+  heading: { color: "#f3f4f6", fontSize: 25, fontWeight: "800", marginTop: 14, marginBottom: 8 },
+  muted: { color: "#929ba8", fontSize: 12, marginTop: 4 },
+  input: { backgroundColor: "#1c222b", borderColor: "#343c48", borderWidth: 1, color: "#f4f4f1", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, marginTop: 12, fontSize: 14 },
+  primaryButton: { backgroundColor: "#e8c82f", padding: 14, borderRadius: 10, alignItems: "center", marginTop: 18 },
+  primaryText: { color: "#151515", fontWeight: "900", fontSize: 14 },
+  error: { color: "#ff969c", marginTop: 12, fontSize: 12 },
+  header: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomColor: "#2a3039", borderBottomWidth: 1 },
+  logout: { color: "#e8c82f", fontSize: 12, fontWeight: "800" },
+  link: { color: "#e8c82f", fontSize: 11, fontWeight: "700", marginTop: 10 },
+  tabs: { flexDirection: "row", padding: 8, gap: 5, borderBottomColor: "#2a3039", borderBottomWidth: 1 },
+  tab: { minWidth: 68, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, alignItems: "center" },
+  tabActive: { backgroundColor: "#38321a" },
+  tabText: { color: "#929ba8", fontSize: 11, fontWeight: "700" },
+  tabTextActive: { color: "#e8c82f" },
+  content: { padding: 16, paddingBottom: 40 },
+  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 9, marginTop: 14 },
+  metric: { backgroundColor: "#1b2028", borderColor: "#343c48", borderWidth: 1, borderRadius: 12, padding: 14, width: "48%", minHeight: 86 },
+  metricValue: { color: "#f4f4f1", fontSize: 19, fontWeight: "800" },
+  metricLabel: { color: "#929ba8", fontSize: 10, marginTop: 8 },
+  sectionTitle: { color: "#e8c82f", fontSize: 12, fontWeight: "900", marginTop: 22, marginBottom: 8 },
+  rowCard: { backgroundColor: "#1b2028", borderColor: "#343c48", borderWidth: 1, borderRadius: 11, padding: 13, marginTop: 8 },
+  cardTitle: { color: "#f2f3f5", fontSize: 13, fontWeight: "800" },
+  rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  status: { color: "#e8c82f", fontSize: 9, fontWeight: "900" },
+  balance: { color: "#e8c82f", fontSize: 11, marginTop: 7, fontWeight: "700" },
+  buttonRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 8 },
+  secondaryButton: { backgroundColor: "#303844", borderColor: "#46515f", borderWidth: 1, paddingVertical: 9, paddingHorizontal: 11, borderRadius: 8, marginTop: 8 },
+  buttonText: { color: "#f2f3f5", fontSize: 10, fontWeight: "800" },
+  selectedButton: { borderColor: "#e8c82f", backgroundColor: "#38321a" },
+});
