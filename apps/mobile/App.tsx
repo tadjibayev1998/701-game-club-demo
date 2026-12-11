@@ -621,14 +621,14 @@ export default function App() {
     try {
       const scope = `session-group:actor:${user?.id ?? "unknown"}:${[...selectedPcIds].sort((a, b) => a - b).join(",")}:${customerId ?? "walkin"}:${duration}:${paymentMethod}:${mode}`;
       const idempotencyKey = await getIdempotencyKey(scope);
-      const result = await api<{ id: number; group_size: number; complimentary_pc_id: number | null }>(
+      const result = await api<{ id: number; group_size: number; complimentary_pc_id: number | null; complimentary_pc_ids?: number[] }>(
         "/session-groups", token,
         { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
           body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration, payment_method: paymentMethod, balance_source: "bonus_first", day_package: false }) },
         apiBase,
       );
-      const bonusPc = result.complimentary_pc_id ? pcs.find((pc) => pc.id === result.complimentary_pc_id)?.pc_number : null;
-      setError(bonusPc ? `Seans boshlandi. 9+1: PC ${bonusPc} bepul.` : `${result.group_size} ta PC uchun seans boshlandi.`);
+      const bonusPcNumbers = (result.complimentary_pc_ids ?? (result.complimentary_pc_id ? [result.complimentary_pc_id] : [])).map((id) => pcs.find((pc) => pc.id === id)?.pc_number).filter((n): n is number => n !== undefined);
+      setError(bonusPcNumbers.length ? `Seans boshlandi. 9+1: bepul PC ${bonusPcNumbers.join(", ")}.` : `${result.group_size} ta PC uchun seans boshlandi.`);
       await clearIdempotencyKey(scope);
       setSelectedPcIds([]);
       setSessionStartModalOpen(false);
@@ -649,6 +649,20 @@ export default function App() {
       }
       await loadData(token!);
     } catch (e) { setError(e instanceof Error ? e.message : "Seans yopilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleTransferSession() {
+    if (!pendingTransfer || transferTargetPcId === null) return;
+    setBusy(true); setError("");
+    try {
+      const target = pcs.find((pc) => pc.id === transferTargetPcId);
+      if (!target) throw new Error("Yangi PC tanlanmadi.");
+      await api(`/sessions/${pendingTransfer.id}/transfer`, token, { method: "POST", body: JSON.stringify({ target_pc_id: transferTargetPcId }) }, apiBase);
+      setPendingTransfer(null); setTransferTargetPcId(null);
+      setError(`PC ${target.pc_number} ga kochirildi. Vaqt va hisob saqlandi.`);
+      await loadData(token!);
+    } catch (e) { setError(e instanceof Error ? e.message : "Transfer bajarilmadi"); }
     finally { setBusy(false); }
   }
 
@@ -886,6 +900,7 @@ export default function App() {
                 <Text style={styles.muted}>{session.is_complimentary ? "9+1 bepul PC" : "Faol seans"} · {session.expires_at ? new Date(session.expires_at).toLocaleTimeString() : "Cheklanmagan"}</Text>
                 <View style={styles.buttonRow}>
                   <Pressable style={styles.secondaryButton} onPress={() => handleExtendSession(session)} disabled={busy}><Text style={styles.buttonText}>+60 daqiqa</Text></Pressable>
+                  <Pressable style={styles.secondaryButton} onPress={() => { setPendingTransfer(session); setTransferTargetPcId(null); }} disabled={busy}><Text style={styles.buttonText}>PC joyini almashtirish</Text></Pressable>
                   <Pressable style={styles.secondaryButton} onPress={() => { setServiceSessionId(String(session.id)); setPage("services"); }}><Text style={styles.buttonText}>Usluga yozish</Text></Pressable>
                   <Pressable style={styles.secondaryButton} onPress={() => setPendingClose({ session, group: false })} disabled={busy}><Text style={styles.buttonText}>Yopish</Text></Pressable>
                   {sessions.filter((item) => item.group_id === session.group_id).length > 1 && sessions.find((item) => item.group_id === session.group_id)?.id === session.id &&
