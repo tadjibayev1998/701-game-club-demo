@@ -98,6 +98,8 @@ test("VIP 100k top-up receives 40k bonus", async () => {
 test("paid-only service sale does not spend bonus", async () => {
   resetDemoData();
   const before = (await call("/customers")).find((item) => item.id === 1);
+  const beforePaid = before.paid_balance;
+  const beforeBonus = before.bonus_balance;
   await call("/services/sales", "POST", {
     lines: [{ product_id: 1, quantity: 1 }],
     customer_id: 1,
@@ -105,22 +107,26 @@ test("paid-only service sale does not spend bonus", async () => {
     balance_source: "paid",
   });
   const after = (await call("/customers")).find((item) => item.id === 1);
-  assert.equal(after.paid_balance, before.paid_balance - 12000);
-  assert.equal(after.bonus_balance, before.bonus_balance);
+  assert.equal(after.paid_balance, beforePaid - 12000);
+  assert.equal(after.bonus_balance, beforeBonus);
 });
 
 test("manual debit subtracts only from paid balance", async () => {
   resetDemoData();
   const before = (await call("/customers")).find((item) => item.id === 1);
+  const beforePaid = before.paid_balance;
+  const beforeBonus = before.bonus_balance;
   await call("/customers/1/debit", "POST", { amount: 10000, source: "paid_balance" });
   const after = (await call("/customers")).find((item) => item.id === 1);
-  assert.equal(after.paid_balance, before.paid_balance - 10000);
-  assert.equal(after.bonus_balance, before.bonus_balance);
+  assert.equal(after.paid_balance, beforePaid - 10000);
+  assert.equal(after.bonus_balance, beforeBonus);
 });
 
 test("session start supports paid-balance billing", async () => {
   resetDemoData();
   const before = (await call("/customers")).find((item) => item.id === 1);
+  const beforePaid = before.paid_balance;
+  const beforeBonus = before.bonus_balance;
   const result = await call("/session-groups", "POST", {
     pc_ids: [1],
     customer_id: 1,
@@ -130,8 +136,8 @@ test("session start supports paid-balance billing", async () => {
   });
   const after = (await call("/customers")).find((item) => item.id === 1);
   assert.ok(result.total_amount > 0);
-  assert.equal(after.paid_balance, before.paid_balance - result.total_amount);
-  assert.equal(after.bonus_balance, before.bonus_balance);
+  assert.equal(after.paid_balance, beforePaid - result.total_amount);
+  assert.equal(after.bonus_balance, beforeBonus);
 });
 
 test("PC commands update simulated online and operational states", async () => {
