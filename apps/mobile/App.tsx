@@ -69,6 +69,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showServerLogin, setShowServerLogin] = useState(false);
   const [zones, setZones] = useState<Zone[]>([]);
   const [pcs, setPcs] = useState<PC[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -755,16 +756,20 @@ export default function App() {
           <Pressable style={[styles.primaryButton, { backgroundColor: "#38321a", marginTop: 18 }]} onPress={handleDemoLogin}>
             <Text style={[styles.primaryText, { color: "#e8c82f" }]}>Demo rejimida ko‘rish</Text>
           </Pressable>
-          <Text style={[styles.muted, { textAlign: "center", marginVertical: 12 }]}>— yoki klub serveriga kirish —</Text>
-          <TextInput style={styles.input} value={apiBase} onChangeText={setApiBase} placeholder="http://192.168.1.10:8000/api/v1" placeholderTextColor="#737d8c" autoCapitalize="none" />
-          <Pressable onPress={saveApiBase}><Text style={styles.link}>Server manzilini saqlash</Text></Pressable>
-          <TextInput style={styles.input} value={username} onChangeText={setUsername} placeholder="Login" placeholderTextColor="#737d8c" autoCapitalize="none" />
-          <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Parol" placeholderTextColor="#737d8c" secureTextEntry />
-          {!!error && <Text style={styles.error}>{error}</Text>}
-          {!apiBase && <Text style={styles.error}>Server API manzilini kiriting.</Text>}
-          <Pressable style={styles.primaryButton} onPress={handleLogin} disabled={busy || !apiBase || !username || !password}>
-            {busy ? <ActivityIndicator color="#171717" /> : <Text style={styles.primaryText}>Kirish</Text>}
+          <Pressable onPress={() => setShowServerLogin((current) => !current)} style={{ alignSelf: "center", padding: 10, marginTop: 12 }}>
+            <Text style={styles.link}>{showServerLogin ? "Server orqali kirishni yopish" : "Xodimlar uchun server orqali kirish"}</Text>
           </Pressable>
+          {showServerLogin && <>
+            <TextInput style={styles.input} value={apiBase} onChangeText={setApiBase} placeholder="http://192.168.1.10:8000/api/v1" placeholderTextColor="#737d8c" autoCapitalize="none" />
+            <Pressable onPress={saveApiBase}><Text style={styles.link}>Server manzilini saqlash</Text></Pressable>
+            <TextInput style={styles.input} value={username} onChangeText={setUsername} placeholder="Login" placeholderTextColor="#737d8c" autoCapitalize="none" />
+            <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Parol" placeholderTextColor="#737d8c" secureTextEntry />
+            {!apiBase && <Text style={styles.error}>Server API manzilini kiriting.</Text>}
+            <Pressable style={styles.primaryButton} onPress={handleLogin} disabled={busy || !apiBase || !username || !password}>
+              {busy ? <ActivityIndicator color="#171717" /> : <Text style={styles.primaryText}>Kirish</Text>}
+            </Pressable>
+          </>}
+          {!!error && <Text style={styles.error}>{error}</Text>}
         </View>
       </SafeAreaView>
     );
