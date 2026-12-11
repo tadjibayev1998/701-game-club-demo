@@ -46,13 +46,17 @@ const demoSeed = () => {
     shift: { id: 1, status: "open", opening_cash: 500000, expected_cash: 185000, expected_card: 240000, actual_cash: null, actual_card: null },
     nextId: { customer: 5, session: 10, product: 5, expense: 4, staff: 4, rate: 17 },
     rates: zones.flatMap((zone) => [
-      { id: zone.id * 10 + 1, zone_id: zone.id, period_code: "day", period_name: "10:00–18:00", hourly_rate: [10000, 18000, 25000, 30000][zone.id - 1], currency: "UZS", is_active: true },
-      { id: zone.id * 10 + 2, zone_id: zone.id, period_code: "night", period_name: "18:00–03:00", hourly_rate: [12000, 20000, 28000, 35000][zone.id - 1], currency: "UZS", is_active: true },
+      { id: zone.id * 10 + 1, zone_id: zone.id, period_code: "day", period_name: "10:00–18:00", hourly_rate: [10000, 15000, 20000, 25000][zone.id - 1], currency: "UZS", is_active: true },
+      { id: zone.id * 10 + 2, zone_id: zone.id, period_code: "night", period_name: "18:00–10:00", hourly_rate: [12000, 17000, 22000, 30000][zone.id - 1], currency: "UZS", is_active: true },
     ]),
     tiers: [
-      { id: 1, customer_type: "ordinary", paid_amount: 30000, bonus_amount: 0, is_active: true },
-      { id: 2, customer_type: "ordinary", paid_amount: 100000, bonus_amount: 10000, is_active: true },
-      { id: 3, customer_type: "vip", paid_amount: 100000, bonus_amount: 15000, is_active: true },
+      { id: 1, customer_type: "ordinary", paid_amount: 40000, bonus_amount: 8000, is_active: true },
+      { id: 2, customer_type: "ordinary", paid_amount: 100000, bonus_amount: 30000, is_active: true },
+      { id: 3, customer_type: "ordinary", paid_amount: 200000, bonus_amount: 80000, is_active: true },
+      { id: 4, customer_type: "ordinary", paid_amount: 500000, bonus_amount: 250000, is_active: true },
+      { id: 5, customer_type: "ordinary", paid_amount: 1000000, bonus_amount: 1000000, is_active: true },
+      { id: 6, customer_type: "vip", paid_amount: 100000, bonus_amount: 40000, is_active: true },
+      { id: 7, customer_type: "vip", paid_amount: 200000, bonus_amount: 100000, is_active: true },
     ],
     expenses: [
       { id: 1, category: "electricity", description: "Elektr energiyasi", amount: 1250000, payment_method: "cash", created_at: new Date(now - 86400000).toISOString() },
@@ -144,9 +148,17 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
       product.stock_quantity -= line.quantity; total += product.sale_price * line.quantity;
     }
     if (body.payment_method === "balance" && body.customer_id) {
-      const customer = demoState.customers.find((item) => item.id === body.customer_id);
-      if (!customer || customer.paid_balance + customer.bonus_balance < total) throw new Error("Demo mijoz balansida mablag' yetarli emas.");
-      const bonusUsed = Math.min(customer.bonus_balance, total); customer.bonus_balance -= bonusUsed; customer.paid_balance -= total - bonusUsed;
+      const customer = demoState.customers.find((item) => item.id === Number(body.customer_id));
+      if (!customer) throw new Error("Demo mijoz topilmadi.");
+      if (body.balance_source === "paid") {
+        if (customer.paid_balance < total) throw new Error("Mijozning asosiy balansida mablag' yetarli emas.");
+        customer.paid_balance -= total;
+      } else {
+        if (customer.paid_balance + customer.bonus_balance < total) throw new Error("Demo mijoz balansida mablag' yetarli emas.");
+        const bonusUsed = Math.min(customer.bonus_balance, total);
+        customer.bonus_balance -= bonusUsed;
+        customer.paid_balance -= total - bonusUsed;
+      }
     }
     log("service.sale", "sale"); return { total_amount: total, replayed: false } as T;
   }
@@ -169,17 +181,40 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
       throw new Error("Tanlangan PC mavjud emas, band yoki hozir ishlatib bo'lmaydi.");
     }
     const complimentaryPcId = pcIds.length === 10 ? pcIds[9] : null;
+    const duration = Number(body.duration_minutes ?? 60);
+    const startTime = new Date();
+    const endTime = new Date(startTime.getTime() + duration * 60000);
+    const totalAmount = pcIds.filter((id) => id !== complimentaryPcId).reduce((sum, pcId) => {
+      const pc = demoState.pcs.find((item) => item.id === pcId)!;
+      const dayRate = demoState.rates.find((rate) => rate.zone_id === pc.zone_id && rate.period_code === "day")!.hourly_rate;
+      const nightRate = demoState.rates.find((rate) => rate.zone_id === pc.zone_id && rate.period_code === "night")!.hourly_rate;
+      let cost = 0;
+      for (let t = startTime.getTime(); t < endTime.getTime(); t += 60000) {
+        const hour = new Date(t).getHours();
+        cost += (hour >= 10 && hour < 18 ? dayRate : nightRate) / 60;
+      }
+      return sum + Math.round(cost);
+    }, 0);
+    if (body.payment_method === "balance") {
+      const customer = demoState.customers.find((item) => item.id === Number(body.customer_id));
+      if (!customer) throw new Error("Asosiy balansdan to'lov uchun mijozni tanlang.");
+      if (customer.paid_balance < totalAmount) throw new Error("Mijozning asosiy balansida mablag' yetarli emas.");
+      customer.paid_balance -= totalAmount;
+    } else if (demoState.shift) {
+      const key = body.payment_method === "card" ? "expected_card" : "expected_cash";
+      demoState.shift[key] = Number(demoState.shift[key] ?? 0) + totalAmount;
+    }
     pcIds.forEach((pcId) => {
       const pc = demoState.pcs.find((item) => item.id === pcId);
       if (pc) demoState.sessions.push({
         id: demoState.nextId.session++, group_id: groupId, pc_id: pcId, pc_number: pc.pc_number,
-        customer_id: body.customer_id ?? null, started_at: now,
-        expires_at: new Date(Date.now() + Number(body.duration_minutes ?? 60) * 60000).toISOString(),
+        customer_id: body.customer_id ?? null, started_at: startTime.toISOString(),
+        expires_at: endTime.toISOString(),
         is_complimentary: complimentaryPcId === pcId, status: "active",
       });
     });
     log("session_group.start", "session_group", groupId);
-    return { id: groupId, group_size: pcIds.length, complimentary_pc_id: complimentaryPcId } as T;
+    return { id: groupId, group_size: pcIds.length, complimentary_pc_id: complimentaryPcId, total_amount: totalAmount } as T;
   }
   if (cleanPath.match(/^\/session-groups\/\d+\/close$/)) {
     const id = Number(cleanPath.split("/")[2]); demoState.sessions = demoState.sessions.filter((item) => item.group_id !== id);
@@ -193,14 +228,28 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     else session.expires_at = new Date(new Date(session.expires_at ?? now).getTime() + Number(body.additional_minutes ?? 60) * 60000).toISOString();
     log(`session.${sessionMatch[2]}`, "session", id); return session as T;
   }
+  if (cleanPath.startsWith("/customers/") && cleanPath.endsWith("/debit") && method === "POST") {
+    const customerId = Number(cleanPath.split("/")[2]);
+    const customer = demoState.customers.find((item) => item.id === customerId);
+    const amount = Number(body.amount ?? 0);
+    if (!customer || !Number.isSafeInteger(amount) || amount <= 0) throw new Error("Mijoz yoki summa noto'g'ri.");
+    if (customer.paid_balance < amount) throw new Error("Asosiy balansda mablag' yetarli emas.");
+    customer.paid_balance -= amount;
+    log("customer.paid_balance.debit", "customer", customer.id);
+    return { debited_amount: amount, paid_balance: customer.paid_balance } as T;
+  }
   const customerMatch = cleanPath.match(/^\/customers\/(\d+)\/(top-ups|type)$/);
   if (customerMatch) {
     const customer = demoState.customers.find((item) => item.id === Number(customerMatch[1]));
     if (!customer) throw new Error("Demo mijoz topilmadi.");
     if (customerMatch[2] === "type") { customer.customer_type = body.customer_type; log("customer.type", "customer", customer.id); return customer as T; }
     const amount = Number(body.paid_amount ?? 0);
-    const tier = [...demoState.tiers].reverse().find((item) => item.customer_type === customer.customer_type && item.paid_amount <= amount);
+    const tier = demoState.tiers.find((item) => item.customer_type === customer.customer_type && item.paid_amount === amount && item.is_active);
     const bonus = tier?.bonus_amount ?? 0; customer.paid_balance += amount; customer.bonus_balance += bonus;
+    if (demoState.shift) {
+      const key = body.payment_method === "card" ? "expected_card" : "expected_cash";
+      demoState.shift[key] = Number(demoState.shift[key] ?? 0) + amount;
+    }
     log("customer.top_up", "customer", customer.id); return { receipt_amount: amount, bonus_granted: bonus } as T;
   }
   const pcWake = cleanPath.match(/^\/venue\/pcs\/(\d+)\/wake$/);
