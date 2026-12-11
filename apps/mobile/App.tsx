@@ -758,13 +758,13 @@ export default function App() {
           <Pressable onPress={logout}><Text style={styles.logout}>Chiqish</Text></Pressable>
         </View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+      <View style={styles.tabs}>
         {(["overview", "pcs", "customers", "services", "tariffs", "team", "finance"] as Page[]).filter((key) => (key !== "finance" || canManagePC) && (key !== "tariffs" || user.role === "admin") && (key !== "team" || canManagePC)).map((key) => (
-          <Pressable key={key} onPress={() => setPage(key)} style={[styles.tab, page === key && styles.tabActive]}>
-            <Text style={[styles.tabText, page === key && styles.tabTextActive]}>{({ overview: "Umumiy", pcs: "PC", customers: "Mijozlar", services: "Savdo", tariffs: "Tarif", team: "Jamoa", finance: "Moliya" })[key]}</Text>
+          <Pressable key={key} onPress={() => setPage(key)} accessibilityRole="button" accessibilityState={{ selected: page === key }} style={[styles.tab, page === key && styles.tabActive]}>
+            <Text numberOfLines={1} style={[styles.tabText, page === key && styles.tabTextActive]}>{({ overview: "Umumiy", pcs: "PC boshqaruvi", customers: "Mijozlar", services: "Savdo", tariffs: "Tariflar", team: "Xodimlar", finance: "Moliya" })[key]}</Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
       {token === "701-DEMO" && <View style={{ marginHorizontal: 12, marginTop: 10, padding: 10, borderRadius: 8, backgroundColor: "#38321a", borderWidth: 1, borderColor: "#77651e" }}><Text style={{ color: "#e8c82f", fontSize: 12, fontWeight: "800" }}>DEMO REJIMI · TEST MA’LUMOTLARI</Text><Text style={{ color: "#d6d0b4", fontSize: 11, marginTop: 3 }}>Bu amallar faqat telefon ichidagi vaqtinchalik demo ma’lumotlarini o‘zgartiradi. Klub serveriga ulanmagan.</Text></View>}
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor="#e8c82f" />}>
         {!!error && <Text style={styles.error}>{error}</Text>}
@@ -1028,8 +1028,8 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomColor: "#2a3039", borderBottomWidth: 1 },
   logout: { color: "#e8c82f", fontSize: 12, fontWeight: "800" },
   link: { color: "#e8c82f", fontSize: 11, fontWeight: "700", marginTop: 10 },
-  tabs: { flexDirection: "row", padding: 8, gap: 5, borderBottomColor: "#2a3039", borderBottomWidth: 1 },
-  tab: { minWidth: 68, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, alignItems: "center" },
+  tabs: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8, paddingVertical: 7, gap: 6, borderBottomColor: "#2a3039", borderBottomWidth: 1, backgroundColor: "#101318" },
+  tab: { flexGrow: 1, flexBasis: "22%", minWidth: 0, paddingVertical: 12, paddingHorizontal: 7, borderRadius: 8, alignItems: "center", justifyContent: "center", minHeight: 42 },
   tabActive: { backgroundColor: "#38321a" },
   tabText: { color: "#929ba8", fontSize: 11, fontWeight: "700" },
   tabTextActive: { color: "#e8c82f" },
