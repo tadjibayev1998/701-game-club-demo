@@ -760,6 +760,7 @@ export default function App() {
     const activeReservation = reservations.find((item) => item.pc_id === pc.id && item.status === "reserved");
     const showPcWarning = (title: string, message: string) => {
       if (pcWarningTimeout.current) clearTimeout(pcWarningTimeout.current);
+      setError("");
       setPcWarning({ title, message });
       pcWarningTimeout.current = setTimeout(() => {
         setPcWarning((current) => current?.message === message ? null : current);
@@ -792,7 +793,7 @@ export default function App() {
       } else if (normalized.includes("faol bron") || normalized.includes("bron mavjud") || normalized.includes("reserved") || normalized.includes("already reserved")) {
         showPcWarning("PC BRON QILINGAN", "Bu PC BRON QILINGAN. Boshqa PC tanlang.");
       } else {
-        setError(message);
+        showPcWarning("BRON AMALGA OSHMADI", message);
       }
     }
     finally { setBusy(false); }
