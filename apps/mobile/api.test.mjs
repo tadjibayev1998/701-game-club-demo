@@ -68,8 +68,67 @@ test("customer bonus is spent before paid balance", async () => {
   });
   const customers = await call("/customers");
   const customer = customers.find((item) => item.id === 3);
+  assert.equal(customer.bonus_balance, 18000);
+  assert.equal(customer.paid_balance, 100000);
+});
+
+
+test("30k and 50k top-ups receive no bonus; ordinary exact tiers apply", async () => {
+  resetDemoData();
+  await call("/customers/3/top-ups", "POST", { paid_amount: 30000, payment_method: "cash" });
+  await call("/customers/3/top-ups", "POST", { paid_amount: 50000, payment_method: "cash" });
+  let customer = (await call("/customers")).find((item) => item.id === 3);
+  assert.equal(customer.paid_balance, 80000);
   assert.equal(customer.bonus_balance, 0);
-  assert.equal(customer.paid_balance, 98000);
+  await call("/customers/3/top-ups", "POST", { paid_amount: 100000, payment_method: "cash" });
+  customer = (await call("/customers")).find((item) => item.id === 3);
+  assert.equal(customer.bonus_balance, 30000);
+});
+
+test("VIP 100k top-up receives 40k bonus", async () => {
+  resetDemoData();
+  await call("/customers/1/top-ups", "POST", { paid_amount: 100000, payment_method: "card" });
+  const customer = (await call("/customers")).find((item) => item.id === 1);
+  assert.equal(customer.bonus_balance, 85000);
+});
+
+test("paid-only service sale does not spend bonus", async () => {
+  resetDemoData();
+  const before = (await call("/customers")).find((item) => item.id === 1);
+  await call("/services/sales", "POST", {
+    lines: [{ product_id: 1, quantity: 1 }],
+    customer_id: 1,
+    payment_method: "balance",
+    balance_source: "paid",
+  });
+  const after = (await call("/customers")).find((item) => item.id === 1);
+  assert.equal(after.paid_balance, before.paid_balance - 12000);
+  assert.equal(after.bonus_balance, before.bonus_balance);
+});
+
+test("manual debit subtracts only from paid balance", async () => {
+  resetDemoData();
+  const before = (await call("/customers")).find((item) => item.id === 1);
+  await call("/customers/1/debit", "POST", { amount: 10000, source: "paid_balance" });
+  const after = (await call("/customers")).find((item) => item.id === 1);
+  assert.equal(after.paid_balance, before.paid_balance - 10000);
+  assert.equal(after.bonus_balance, before.bonus_balance);
+});
+
+test("session start supports paid-balance billing", async () => {
+  resetDemoData();
+  const before = (await call("/customers")).find((item) => item.id === 1);
+  const result = await call("/session-groups", "POST", {
+    pc_ids: [1],
+    customer_id: 1,
+    duration_minutes: 60,
+    payment_method: "balance",
+    balance_source: "paid",
+  });
+  const after = (await call("/customers")).find((item) => item.id === 1);
+  assert.ok(result.total_amount > 0);
+  assert.equal(after.paid_balance, before.paid_balance - result.total_amount);
+  assert.equal(after.bonus_balance, before.bonus_balance);
 });
 
 test("PC commands update simulated online and operational states", async () => {
