@@ -118,11 +118,12 @@ export default function App() {
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
   const [topUpAmount, setTopUpAmount] = useState("30000");
   const [topUpMethod, setTopUpMethod] = useState<"cash" | "card">("cash");
-  const [sessionDuration, setSessionDuration] = useState("60");
-  const [dayPackageEnabled, setDayPackageEnabled] = useState(false);
+  const [sessionDuration, setSessionDuration] = useState("1");
+  const [sessionStartModalOpen, setSessionStartModalOpen] = useState(false);
+  const [sessionStartMode, setSessionStartMode] = useState<"pay_after_play" | "timed">("pay_after_play");
   const [sessionCustomerId, setSessionCustomerId] = useState("");
   const [sessionPaymentMethod, setSessionPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
-  const [sessionStartPaymentMethod, setSessionStartPaymentMethod] = useState<"cash" | "card" | "balance" | "pay_after_play">("pay_after_play");
+  const [sessionStartPaymentMethod, setSessionStartPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [pendingClose, setPendingClose] = useState<{ session: Session; group: boolean } | null>(null);
   const [closePaymentMethod, setClosePaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [clockNow, setClockNow] = useState(Date.now());
@@ -604,30 +605,32 @@ export default function App() {
     finally { setBusy(false); }
   }
 
-  async function handleStartGroup() {
+  async function handleStartGroup(mode: "pay_after_play" | "timed") {
     if (selectedPcIds.length < 1 || selectedPcIds.length > 64) { setError("1 dan 64 tagacha PC tanlang."); return; }
     if (!shift) { setError("Avval kassir smenasini oching."); return; }
-    const duration = dayPackageEnabled ? 480 : Number(sessionDuration);
-    if (!dayPackageEnabled && (!Number.isInteger(duration) || duration < 15 || duration > 720)) { setError("Seans muddati 15–720 daqiqa bo'lishi kerak."); return; }
-    if (dayPackageEnabled && selectedPcIds.some((id) => pcs.find((pc) => pc.id === id)?.zone_id !== 1)) { setError("Kunduzgi paket faqat Main Zone uchun. Faqat Main Zone PC larini tanlang."); return; }
+    const hours = Number(sessionDuration);
+    const duration = mode === "pay_after_play" ? 0 : Math.round(hours * 60);
+    if (mode === "timed" && (!Number.isFinite(hours) || hours < 0.25 || hours > 12 || Math.abs(hours * 4 - Math.round(hours * 4)) > 0.0001)) { setError("Seans muddati 0.25–12 soat oralig'ida, 15 daqiqalik qadam bilan bo'lishi kerak."); return; }
     const customerId = sessionCustomerId.trim() ? Number(sessionCustomerId) : null;
     if (customerId !== null && (!Number.isInteger(customerId) || customerId <= 0)) { setError("Mijoz ID noto'g'ri."); return; }
-    if (sessionStartPaymentMethod === "balance" && customerId === null) { setError("Balansdan to'lov uchun mijozni tanlang."); return; }
+    const paymentMethod = mode === "pay_after_play" ? "pay_after_play" : sessionStartPaymentMethod;
+    if (paymentMethod === "balance" && customerId === null) { setError("Balansdan to'lov uchun mijozni tanlang."); return; }
     setBusy(true); setError("");
     try {
-      const scope = `session-group:actor:${user?.id ?? "unknown"}:${[...selectedPcIds].sort((a, b) => a - b).join(",")}:${customerId ?? "walkin"}:${duration}:${sessionStartPaymentMethod}:${dayPackageEnabled ? "day-package" : "hourly"}`;
+      const scope = `session-group:actor:${user?.id ?? "unknown"}:${[...selectedPcIds].sort((a, b) => a - b).join(",")}:${customerId ?? "walkin"}:${duration}:${paymentMethod}:${mode}`;
       const idempotencyKey = await getIdempotencyKey(scope);
       const result = await api<{ id: number; group_size: number; complimentary_pc_id: number | null }>(
         "/session-groups", token,
         { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
-          body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration, payment_method: sessionStartPaymentMethod, balance_source: "bonus_first", day_package: dayPackageEnabled }) },
+          body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration, payment_method: paymentMethod, balance_source: "bonus_first", day_package: false }) },
         apiBase,
       );
       const bonusPc = result.complimentary_pc_id ? pcs.find((pc) => pc.id === result.complimentary_pc_id)?.pc_number : null;
       setError(bonusPc ? `Seans boshlandi. 9+1: PC ${bonusPc} bepul.` : `${result.group_size} ta PC uchun seans boshlandi.`);
       await clearIdempotencyKey(scope);
       setSelectedPcIds([]);
-      setDayPackageEnabled(false);
+      setSessionStartModalOpen(false);
+      setSessionStartMode("pay_after_play");
       await loadData(token!);
     } catch (e) { setError(e instanceof Error ? e.message : "Seans boshlanmadi"); }
     finally { setBusy(false); }
@@ -866,23 +869,10 @@ export default function App() {
         {page === "pcs" && <>
           <Text style={styles.heading}>Kompyuterlar</Text>
           <View style={styles.rowCard}>
-            <Text style={styles.muted}>Seans turi</Text>
-            <View style={styles.buttonRow}>
-              <Pressable style={[styles.secondaryButton, !dayPackageEnabled && styles.selectedButton]} onPress={() => setDayPackageEnabled(false)}><Text style={styles.buttonText}>Oddiy tarif</Text></Pressable>
-              <Pressable style={[styles.secondaryButton, dayPackageEnabled && styles.selectedButton]} onPress={() => setDayPackageEnabled(true)}><Text style={styles.buttonText}>Kunduzgi paket · 40 000 so'm</Text></Pressable>
-            </View>
-            {dayPackageEnabled ? <Text style={styles.muted}>10:00–18:00 · 8 soat · faqat Main Zone · har bir PC uchun 40 000 so'm. Paketni 10:00–18:00 oralig'ida boshlash mumkin.</Text> : <>
-              <Text style={styles.muted}>Seans muddati (15–720 daqiqa)</Text>
-              <TextInput style={styles.input} value={sessionDuration} onChangeText={setSessionDuration} keyboardType="numeric" />
-            </>}
-            <Text style={styles.muted}>Mijoz ID (ixtiyoriy)</Text>
-            <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
-            <Text style={styles.muted}>To'lov tartibi</Text>
-            <View style={styles.buttonRow}>
-              {([["pay_after_play", "O'ynab bo'lgach"], ["cash", "Oldindan naqd"], ["card", "Oldindan karta"], ["balance", "Oldindan balans"]] as const).map(([value, label]) => <Pressable key={value} style={[styles.secondaryButton, sessionStartPaymentMethod === value && styles.selectedButton]} onPress={() => setSessionStartPaymentMethod(value)}><Text style={styles.buttonText}>{label}</Text></Pressable>)}
-            </View>
             <Text style={styles.muted}>Tanlangan PC: {selectedPcIds.length} ta. Aynan 10 ta tanlansa, tizim 9+1 bonus PC ni o'zi tanlaydi.</Text>
-            <Pressable style={styles.primaryButton} onPress={handleStartGroup} disabled={busy || !shift || selectedPcIds.length < 1}><Text style={styles.primaryText}>Seansni boshlash ({selectedPcIds.length})</Text></Pressable>
+            <Pressable style={styles.primaryButton} onPress={() => { setError(""); setSessionStartModalOpen(true); }} disabled={busy || !shift || selectedPcIds.length < 1}>
+              <Text style={styles.primaryText}>Seansni boshlash ({selectedPcIds.length})</Text>
+            </Pressable>
           </View>
           {pcs.map((pc) => {
             const zone = pc.zone_id ? zoneById.get(pc.zone_id) : null;
@@ -1088,6 +1078,40 @@ export default function App() {
           </View>)}
         </>}
       </ScrollView>
+      <Modal visible={sessionStartModalOpen} transparent animationType="fade" onRequestClose={() => setSessionStartModalOpen(false)}>
+        <View style={styles.modalShade}>
+          <View style={styles.modalCard}>
+            <Text style={styles.heading}>Seansni boshlash</Text>
+            <Text style={styles.muted}>{selectedPcIds.length} ta tanlangan PC uchun seans rejimini tanlang.</Text>
+            <Pressable style={[styles.rowCard, sessionStartMode === "pay_after_play" && styles.selectedButton]} onPress={() => setSessionStartMode("pay_after_play")}>
+              <Text style={styles.cardTitle}>Pay After Play</Text>
+              <Text style={styles.muted}>Vaqt cheklanmaydi. Seans boshlanishi bilan vaqt va summa hisoblanadi. Mijoz chiqayotganda to'laydi.</Text>
+            </Pressable>
+            <Pressable style={[styles.rowCard, sessionStartMode === "timed" && styles.selectedButton]} onPress={() => setSessionStartMode("timed")}>
+              <Text style={styles.cardTitle}>Necha soat o'ynaydi</Text>
+              <Text style={styles.muted}>O'ynash muddatini soatlarda belgilang.</Text>
+            </Pressable>
+            {sessionStartMode === "timed" && <>
+              <Text style={styles.muted}>Seans davomiyligi (soat, 0.25–12)</Text>
+              <TextInput style={styles.input} value={sessionDuration} onChangeText={setSessionDuration} keyboardType="decimal-pad" placeholder="Masalan: 2" placeholderTextColor="#737d8c" />
+              <Text style={styles.cardTitle}>Oldindan to'lov usuli</Text>
+              <View style={styles.buttonRow}>
+                {([["cash", "Naqd"], ["card", "Karta"], ["balance", "Mijoz balansi"]] as const).map(([value, label]) => <Pressable key={value} style={[styles.secondaryButton, sessionStartPaymentMethod === value && styles.selectedButton]} onPress={() => setSessionStartPaymentMethod(value)}><Text style={styles.buttonText}>{label}</Text></Pressable>)}
+              </View>
+              <Text style={styles.muted}>Mijoz ID (ixtiyoriy; balansdan to'lovda majburiy)</Text>
+              <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
+            </>}
+            {sessionStartMode === "pay_after_play" && <>
+              <Text style={styles.muted}>Mijoz ID (ixtiyoriy)</Text>
+              <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
+            </>}
+            <View style={styles.buttonRow}>
+              <Pressable style={styles.secondaryButton} onPress={() => setSessionStartModalOpen(false)} disabled={busy}><Text style={styles.buttonText}>Bekor qilish</Text></Pressable>
+              <Pressable style={styles.primaryButton} onPress={() => void handleStartGroup(sessionStartMode)} disabled={busy || selectedPcIds.length < 1}><Text style={styles.primaryText}>{busy ? "Boshlanmoqda..." : "Seansni boshlash"}</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={!!pendingClose} transparent animationType="fade" onRequestClose={() => setPendingClose(null)}>
         <View style={styles.modalShade}>
           <View style={styles.modalCard}>
