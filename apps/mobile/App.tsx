@@ -412,19 +412,23 @@ export default function App() {
   }
 
   async function handleArchiveProduct(product: ServiceProduct) {
-    Alert.alert("Mahsulotni arxivlash", `${product.name} savdodan chiqariladi. Davom etilsinmi?`, [
-      { text: "Bekor qilish", style: "cancel" },
-      { text: "Arxivlash", style: "destructive", onPress: () => {
-        void (async () => {
-          setBusy(true); setError("");
-          try {
-            await api(`/services/products/${product.id}`, token, { method: "PATCH", body: JSON.stringify({ is_active: false }) }, apiBase);
-            await loadProducts();
-          } catch (e) { setError(e instanceof Error ? e.message : "Mahsulot arxivlanmadi"); }
-          finally { setBusy(false); }
-        })();
-      } },
-    ]);
+    const submit = async () => {
+      setBusy(true); setError("");
+      try {
+        await api("/services/products/" + product.id, token, { method: "PATCH", body: JSON.stringify({ is_active: false }) }, apiBase);
+        await loadProducts();
+      } catch (e) { setError(e instanceof Error ? e.message : "Mahsulot arxivlanmadi"); }
+      finally { setBusy(false); }
+    };
+    const message = product.name + " savdodan chiqariladi. Davom etilsinmi?";
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && window.confirm(message)) void submit();
+    } else {
+      Alert.alert("Mahsulotni arxivlash", message, [
+        { text: "Bekor qilish", style: "cancel" },
+        { text: "Arxivlash", style: "destructive", onPress: () => { void submit(); } },
+      ]);
+    }
   }
 
   async function handleReceiveStock(product: ServiceProduct) {
