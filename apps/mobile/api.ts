@@ -173,17 +173,40 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
       throw new Error("Tanlangan PC mavjud emas, band yoki hozir ishlatib bo'lmaydi.");
     }
     const complimentaryPcId = pcIds.length === 10 ? pcIds[9] : null;
+    const duration = Number(body.duration_minutes ?? 60);
+    const startTime = new Date();
+    const endTime = new Date(startTime.getTime() + duration * 60000);
+    const totalAmount = pcIds.filter((id) => id !== complimentaryPcId).reduce((sum, pcId) => {
+      const pc = demoState.pcs.find((item) => item.id === pcId)!;
+      const dayRate = demoState.rates.find((rate) => rate.zone_id === pc.zone_id && rate.period_code === "day")!.hourly_rate;
+      const nightRate = demoState.rates.find((rate) => rate.zone_id === pc.zone_id && rate.period_code === "night")!.hourly_rate;
+      let cost = 0;
+      for (let t = startTime.getTime(); t < endTime.getTime(); t += 60000) {
+        const hour = new Date(t).getHours();
+        cost += (hour >= 10 && hour < 18 ? dayRate : nightRate) / 60;
+      }
+      return sum + Math.round(cost);
+    }, 0);
+    if (body.payment_method === "balance") {
+      const customer = demoState.customers.find((item) => item.id === Number(body.customer_id));
+      if (!customer) throw new Error("Asosiy balansdan to'lov uchun mijozni tanlang.");
+      if (customer.paid_balance < totalAmount) throw new Error("Mijozning asosiy balansida mablag' yetarli emas.");
+      customer.paid_balance -= totalAmount;
+    } else if (demoState.shift) {
+      const key = body.payment_method === "card" ? "expected_card" : "expected_cash";
+      demoState.shift[key] = Number(demoState.shift[key] ?? 0) + totalAmount;
+    }
     pcIds.forEach((pcId) => {
       const pc = demoState.pcs.find((item) => item.id === pcId);
       if (pc) demoState.sessions.push({
         id: demoState.nextId.session++, group_id: groupId, pc_id: pcId, pc_number: pc.pc_number,
-        customer_id: body.customer_id ?? null, started_at: now,
-        expires_at: new Date(Date.now() + Number(body.duration_minutes ?? 60) * 60000).toISOString(),
+        customer_id: body.customer_id ?? null, started_at: startTime.toISOString(),
+        expires_at: endTime.toISOString(),
         is_complimentary: complimentaryPcId === pcId, status: "active",
       });
     });
     log("session_group.start", "session_group", groupId);
-    return { id: groupId, group_size: pcIds.length, complimentary_pc_id: complimentaryPcId } as T;
+    return { id: groupId, group_size: pcIds.length, complimentary_pc_id: complimentaryPcId, total_amount: totalAmount } as T;
   }
   if (cleanPath.match(/^\/session-groups\/\d+\/close$/)) {
     const id = Number(cleanPath.split("/")[2]); demoState.sessions = demoState.sessions.filter((item) => item.group_id !== id);
