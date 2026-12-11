@@ -162,3 +162,51 @@ test("PC lock, unlock, restart, shutdown and wake commands update demo state", a
   assert.equal(pc.connection_status, "online");
   assert.equal(pc.operational_status, "active");
 });
+
+
+test("session group accepts more than ten PCs and supports pay-after-play", async () => {
+  resetDemoData();
+  const pcIds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const result = await call("/session-groups", "POST", {
+    pc_ids: pcIds,
+    duration_minutes: 60,
+    payment_method: "pay_after_play",
+  });
+  assert.equal(result.group_size, 12);
+  const active = await call("/sessions/active");
+  const group = active.filter((item) => item.group_id === result.id);
+  assert.equal(group.length, 12);
+  assert.ok(group.every((item) => item.payment_method === "pay_after_play"));
+  assert.ok(group.every((item) => item.prepaid_amount === 0));
+});
+
+test("bar sale linked to an active session is added to the close bill only", async () => {
+  resetDemoData();
+  const started = await call("/session-groups", "POST", {
+    pc_ids: [1],
+    customer_id: 2,
+    duration_minutes: 60,
+    payment_method: "pay_after_play",
+  });
+  const session = (await call("/sessions/active")).find((item) => item.group_id === started.id);
+  const shiftBefore = await call("/cashier-shifts/current");
+  const sale = await call("/services/sales", "POST", {
+    lines: [{ product_id: 1, quantity: 2 }],
+    pc_session_id: session.id,
+    customer_id: 2,
+    payment_method: "cash",
+  });
+  assert.equal(sale.total_amount, 24000);
+  assert.equal(sale.deferred_to_session_close, true);
+  const shiftAfter = await call("/cashier-shifts/current");
+  assert.equal(shiftAfter.expected_cash, shiftBefore.expected_cash);
+  const active = (await call("/sessions/active")).find((item) => item.id === session.id);
+  assert.equal(active.service_items[0].total, 24000);
+});
+
+test("zone tariff can be updated from the demo editor", async () => {
+  resetDemoData();
+  await call("/venue/zone-rates/11", "PATCH", { hourly_rate: 11000 });
+  const rates = await call("/venue/zone-rates");
+  assert.equal(rates.find((rate) => rate.id === 11).hourly_rate, 11000);
+});
