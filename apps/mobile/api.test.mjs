@@ -242,3 +242,33 @@ test("closing a session settles linked bar items exactly once", async () => {
   assert.ok(shift.expected_cash >= 185000 + closed.settled_amount);
   assert.equal((await call("/sessions/active")).some((item) => item.id === session.id), false);
 });
+
+
+test("daytime package is restricted to Main Zone and costs 40k per PC", async () => {
+  resetDemoData();
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tashkent", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  if (hour < 10 || hour >= 18) return;
+  const started = await call("/session-groups", "POST", {
+    pc_ids: [1, 2],
+    duration_minutes: 480,
+    payment_method: "cash",
+    day_package: true,
+  });
+  assert.equal(started.total_amount, 80000);
+  const active = await call("/sessions/active");
+  const group = active.filter((item) => item.group_id === started.id);
+  assert.equal(group.length, 2);
+  assert.ok(group.every((item) => item.is_day_package === true));
+  assert.ok(group.every((item) => item.prepaid_amount === 40000));
+  assert.ok(group.every((item) => new Date(item.expires_at).getUTCHours() === 13));
+});
+
+test("daytime package rejects non-Main Zone PCs", async () => {
+  resetDemoData();
+  await assert.rejects(() => call("/session-groups", "POST", {
+    pc_ids: [41],
+    duration_minutes: 480,
+    payment_method: "cash",
+    day_package: true,
+  }), /faqat Main Zone/);
+});
