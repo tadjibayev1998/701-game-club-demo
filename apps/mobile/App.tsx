@@ -753,12 +753,42 @@ export default function App() {
     if (!Number.isInteger(pcNumber) || !pc) { setError("PC raqamini 1–64 oralig'ida tanlang."); return; }
     if (!customer) { setError("Mavjud mijoz hisobini tanlang."); return; }
     if (Number.isNaN(startAt.getTime()) || startAt.getTime() <= Date.now()) { setError("Bron vaqti kelajakda bo'lishi kerak."); return; }
+
+    const activeSession = sessions.find((item) => item.pc_id === pc.id);
+    const activeReservation = reservations.find((item) => item.pc_id === pc.id && item.status === "reserved");
+    const showPcWarning = (title: string, message: string) => {
+      setError(message);
+      if (Platform.OS !== "web") Alert.alert(title, message);
+    };
+    if (activeSession) {
+      showPcWarning("PC BAND", "Bu PC BAND. Hozir bron qilib bo'lmaydi. Boshqa PC tanlang.");
+      return;
+    }
+    if (activeReservation) {
+      showPcWarning("PC BRON QILINGAN", "Bu PC BRON QILINGAN. Boshqa PC tanlang.");
+      return;
+    }
+    if (pc.connection_status !== "online" || pc.operational_status !== "active") {
+      showPcWarning("PC MAVJUD EMAS", "Bu PC hozir foydalanishga tayyor emas. Boshqa PC tanlang.");
+      return;
+    }
+
     setBusy(true); setError("");
     try {
       await api<Reservation>("/reservations", token, { method: "POST", body: JSON.stringify({ pc_id: pc.id, customer_id: customer.id, start_at: startAt.toISOString() }) }, apiBase);
       setReservationPcNumber(""); setReservationCustomerId(""); setReservationCustomerLoginSearch("");
       setReservations(await api<Reservation[]>("/reservations", token, {}, apiBase));
-    } catch (e) { setError(e instanceof Error ? e.message : "Bron yaratilmadi"); }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Bron yaratilmadi";
+      const normalized = message.toLowerCase();
+      if (normalized.includes("faol seans") || normalized.includes("band") || normalized.includes("occupied")) {
+        showPcWarning("PC BAND", "Bu PC BAND. Hozir bron qilib bo'lmaydi. Boshqa PC tanlang.");
+      } else if (normalized.includes("faol bron") || normalized.includes("bron mavjud") || normalized.includes("reserved") || normalized.includes("already reserved")) {
+        showPcWarning("PC BRON QILINGAN", "Bu PC BRON QILINGAN. Boshqa PC tanlang.");
+      } else {
+        setError(message);
+      }
+    }
     finally { setBusy(false); }
   }
 
