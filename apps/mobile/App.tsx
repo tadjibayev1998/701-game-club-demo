@@ -121,6 +121,7 @@ export default function App() {
   const [sessionPaymentMethod, setSessionPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [sessionStartPaymentMethod, setSessionStartPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [serviceBalanceSource, setServiceBalanceSource] = useState<"paid" | "bonus_first">("paid");
+  const [manualDebitAmount, setManualDebitAmount] = useState("10000");
   const [selectedPcIds, setSelectedPcIds] = useState<number[]>([]);
   const [page, setPage] = useState<Page>("overview");
   const [search, setSearch] = useState("");
@@ -669,6 +670,19 @@ export default function App() {
     finally { setBusy(false); }
   }
 
+  async function handleDebitCustomer(customer: Customer) {
+    const amount = Number(manualDebitAmount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) { setError("Yechish summasini kiriting."); return; }
+    if (!shift) { setError("Avval kassir smenasini oching."); return; }
+    setBusy(true); setError("");
+    try {
+      await api("/customers/" + customer.id + "/debit", token, { method: "POST", body: JSON.stringify({ amount, source: "paid_balance" }) }, apiBase);
+      setError(money(amount) + " mijozning asosiy balansidan yechildi.");
+      await loadCustomers();
+    } catch (e) { setError(e instanceof Error ? e.message : "Balansdan pul yechilmadi"); }
+    finally { setBusy(false); }
+  }
+
   async function handleCreateCustomer() {
     setBusy(true); setError("");
     try {
@@ -863,6 +877,9 @@ export default function App() {
           {filteredCustomers.map((customer) => <View key={customer.id} style={styles.rowCard}>
             <Text style={styles.cardTitle}>{customer.full_name}</Text><Text style={styles.muted}>{customer.phone}</Text>
             <Text style={styles.balance}>Asosiy: {money(customer.paid_balance)} · Bonus: {money(customer.bonus_balance)}</Text>
+            <Text style={styles.muted}>Asosiy (haqiqiy) balansdan pul yechish</Text>
+            <TextInput style={styles.input} value={manualDebitAmount} onChangeText={setManualDebitAmount} keyboardType="numeric" placeholder="Yechish summasi" placeholderTextColor="#737d8c" />
+            <Pressable style={styles.secondaryButton} onPress={() => handleDebitCustomer(customer)} disabled={busy || !shift}><Text style={styles.buttonText}>Asosiy balansdan yechish</Text></Pressable>
             {user?.role === "admin" && <View style={styles.buttonRow}>
               <Pressable style={[styles.secondaryButton, customer.customer_type === "ordinary" && styles.selectedButton]} onPress={() => handleCustomerTypeChange(customer, "ordinary")} disabled={busy}><Text style={styles.buttonText}>Oddiy</Text></Pressable>
               <Pressable style={[styles.secondaryButton, customer.customer_type === "vip" && styles.selectedButton]} onPress={() => handleCustomerTypeChange(customer, "vip")} disabled={busy}><Text style={styles.buttonText}>VIP</Text></Pressable>
