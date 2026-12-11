@@ -13,6 +13,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { DEFAULT_API_BASE_URL, api, resetDemoData } from "./api";
@@ -66,6 +67,7 @@ const todayDateInput = () => {
 };
 
 export default function App() {
+  const { width: viewportWidth } = useWindowDimensions();
   const [token, setToken] = useState<string | null>(null);
   const [apiBase, setApiBase] = useState(DEFAULT_API_BASE_URL);
   const [user, setUser] = useState<User | null>(null);
@@ -954,6 +956,89 @@ export default function App() {
   const online = pcs.filter((pc) => pc.connection_status === "online").length;
   const free = pcs.filter((pc) => pc.connection_status === "online" && pc.operational_status === "active" && !sessions.some((s) => s.pc_id === pc.id) && !reservations.some((item) => item.pc_id === pc.id && item.status === "reserved")).length;
 
+  const mapZones = [...zones].sort((a, b) => {
+    const rank = (zone: Zone) => {
+      const key = (zone.code + " " + zone.name).toLowerCase();
+      return key.includes("main") ? 0 : key.includes("pro") ? 1 : key.includes("top") ? 2 : key.includes("elite") ? 3 : 4;
+    };
+    return rank(a) - rank(b);
+  });
+  const mapPcStatus = (pc: PC) => {
+    if (sessions.some((session) => session.pc_id === pc.id)) return "busy";
+    if (reservations.some((reservation) => reservation.pc_id === pc.id && reservation.status === "reserved")) return "reserved";
+    if (pc.connection_status !== "online" || pc.operational_status === "locked") return "offline";
+    return "free";
+  };
+  const toggleMapPc = (pc: PC) => {
+    const available = mapPcStatus(pc) === "free" && pc.operational_status === "active";
+    if (!available || busy || !shift) return;
+    setSelectedPcIds((current) => current.includes(pc.id)
+      ? current.filter((id) => id !== pc.id)
+      : current.length < 64 ? [...current, pc.id] : current);
+  };
+  const renderMapPc = (pc: PC, compact = false) => {
+    const status = mapPcStatus(pc);
+    const selected = selectedPcIds.includes(pc.id);
+    const statusText = status === "busy" ? "Band" : status === "reserved" ? "Bron" : status === "offline" ? (pc.operational_status === "locked" ? "Blok" : "Offline") : "Bo'sh";
+    return (
+      <Pressable
+        key={pc.id}
+        accessibilityRole="button"
+        accessibilityState={{ selected, disabled: status !== "free" || !shift }}
+        onPress={() => toggleMapPc(pc)}
+        disabled={status !== "free" || busy || !shift}
+        style={[
+          styles.mapPc,
+          compact && styles.mapPcCompact,
+          status === "busy" && styles.mapPcBusy,
+          status === "reserved" && styles.mapPcReserved,
+          status === "offline" && styles.mapPcOffline,
+          status === "free" && styles.mapPcFree,
+          selected && styles.mapPcSelected,
+          (status !== "free" || !shift) && styles.mapPcUnavailable,
+        ]}
+      >
+        <Text numberOfLines={1} style={styles.mapPcNumber}>PC {pc.pc_number}</Text>
+        <Text numberOfLines={1} style={styles.mapPcStatus}>{selected ? "✓ Tanlandi" : statusText}</Text>
+      </Pressable>
+    );
+  };
+  const renderMapZone = (zone: Zone) => {
+    const zonePcs = pcs.filter((pc) => pc.zone_id === zone.id).sort((a, b) => a.pc_number - b.pc_number);
+    const busyCount = zonePcs.filter((pc) => mapPcStatus(pc) === "busy").length;
+    const freeCount = zonePcs.filter((pc) => mapPcStatus(pc) === "free").length;
+    const reservedCount = zonePcs.filter((pc) => mapPcStatus(pc) === "reserved").length;
+    const offlineCount = zonePcs.filter((pc) => mapPcStatus(pc) === "offline").length;
+    const isMain = ((zone.code + " " + zone.name).toLowerCase()).includes("main");
+    return (
+      <View key={zone.id} style={styles.mapZone}>
+        <View style={styles.mapZoneHeader}>
+          <Text style={styles.mapZoneTitle}>{zone.name}</Text>
+          <Text style={styles.mapZoneMeta}>{busyCount} band · {freeCount} bo'sh · {reservedCount} bron · {offlineCount} offline</Text>
+          <Text style={styles.mapZoneHz}>{zonePcs.length} PC · {zone.monitor_hz} Hz</Text>
+        </View>
+        {isMain ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator nestedScrollEnabled>
+            <View style={[styles.mapMainRows, { width: viewportWidth >= 1050 ? "100%" : 680 }]}>
+              {[0, 1, 2, 3].map((row) => {
+                const rowPcs = zonePcs.slice(row * 10, row * 10 + 10);
+                return (
+                  <View key={row} style={styles.mapMainRow}>
+                    <View style={styles.mapPcRow}>{rowPcs.slice(0, 5).map((pc) => renderMapPc(pc))}</View>
+                    <View style={styles.mapAisle}><Text style={styles.mapAisleText}>YO'LAK</Text></View>
+                    <View style={styles.mapPcRow}>{rowPcs.slice(5, 10).map((pc) => renderMapPc(pc))}</View>
+                  </View>
+                );
+              })}
+            </View>
+          </ScrollView>
+        ) : (
+          <View style={styles.mapMiniGrid}>{zonePcs.map((pc) => renderMapPc(pc, true))}</View>
+        )}
+      </View>
+    );
+  };
+
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" />
@@ -990,6 +1075,38 @@ export default function App() {
             <Metric label="Bo'sh PC" value={String(free)} />
             <Metric label="Online" value={String(online)} />
           </View>
+          <View style={styles.mapPanel}>
+            <View style={styles.mapPanelHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.mapPanelTitle}>Kompyuter xaritasi</Text>
+                <Text style={styles.mapPanelHint}>PC kartasining ustiga bosing — tanlanadi. Bir nechta PC’ni ketma-ket belgilash mumkin.</Text>
+              </View>
+              <Text style={styles.mapSelectedCount}>{selectedPcIds.length} ta tanlangan</Text>
+            </View>
+            <View style={styles.mapLegend}>
+              <View style={styles.mapLegendItem}><View style={[styles.mapLegendDot, styles.mapLegendBusy]} /><Text style={styles.mapLegendText}>Band</Text></View>
+              <View style={styles.mapLegendItem}><View style={[styles.mapLegendDot, styles.mapLegendReserved]} /><Text style={styles.mapLegendText}>Bron</Text></View>
+              <View style={styles.mapLegendItem}><View style={[styles.mapLegendDot, styles.mapLegendFree]} /><Text style={styles.mapLegendText}>Bo'sh</Text></View>
+              <View style={styles.mapLegendItem}><View style={[styles.mapLegendDot, styles.mapLegendOffline]} /><Text style={styles.mapLegendText}>Offline</Text></View>
+            </View>
+            <View style={[styles.mapFloor, viewportWidth >= 1050 && styles.mapFloorWide]}>
+              <View style={[styles.mapMainColumn, viewportWidth >= 1050 && styles.mapMainColumnWide]}>
+                {mapZones.filter((zone) => ((zone.code + " " + zone.name).toLowerCase()).includes("main")).map(renderMapZone)}
+              </View>
+              <View style={[styles.mapSideZones, viewportWidth >= 1050 && styles.mapSideZonesWide]}>
+                {mapZones.filter((zone) => !((zone.code + " " + zone.name).toLowerCase()).includes("main")).map(renderMapZone)}
+              </View>
+            </View>
+            <View style={styles.mapActions}>
+              <Pressable style={styles.mapClearButton} onPress={() => setSelectedPcIds([])} disabled={!selectedPcIds.length || busy}>
+                <Text style={styles.mapClearText}>Tanlovni tozalash</Text>
+              </Pressable>
+              <Pressable style={[styles.mapStartButton, (!selectedPcIds.length || !shift || busy) && styles.mapStartDisabled]} onPress={() => { setError(""); setSessionStartModalOpen(true); }} disabled={!selectedPcIds.length || !shift || busy}>
+                <Text style={styles.mapStartText}>Start · {selectedPcIds.length} PC</Text>
+              </Pressable>
+            </View>
+            {!shift && <Text style={styles.mapFootnote}>Seans boshlash uchun avval kassir smenasini oching.</Text>}
+          </View>
           <Text style={styles.sectionTitle}>Kassir smenasi</Text>
           {!shift ? <View style={styles.rowCard}>
             <Text style={styles.muted}>Ochiq smena yo'q. Moliyaviy amallar uchun smena oching.</Text>
@@ -1003,8 +1120,6 @@ export default function App() {
             <TextInput style={styles.input} value={discrepancyReason} onChangeText={setDiscrepancyReason} placeholder="Farq bo'lsa, sababi" placeholderTextColor="#737d8c" />
             <Pressable style={styles.secondaryButton} onPress={handleCloseShift} disabled={busy || actualCash.trim() === "" || actualCard.trim() === ""}><Text style={styles.buttonText}>Smenani yopish</Text></Pressable>
           </View>}
-          <Text style={styles.sectionTitle}>Zonalar</Text>
-          {zones.map((zone) => <View key={zone.id} style={styles.rowCard}><Text style={styles.cardTitle}>{zone.name}</Text><Text style={styles.muted}>{zone.monitor_hz} Hz</Text></View>)}
           <Text style={styles.sectionTitle}>Faol seanslar ({sessions.length})</Text>
           {sessions.map((session) => { const customer = customers.find((item) => item.id === session.customer_id); const elapsed = Math.max(0, Math.floor((clockNow - new Date(session.started_at).getTime()) / 60000)); const serviceTotal = (session.service_items ?? []).reduce((sum, item) => sum + item.total, 0); return <View key={session.id} style={styles.rowCard}><Text style={styles.cardTitle}>PC {session.pc_number} · {session.is_complimentary ? "9+1 bepul" : "Faol"}</Text><Text style={styles.muted}>Mijoz: {customer ? customer.full_name + " · ID " + customer.id : "Walk-in"} · Kelgan: {new Date(session.started_at).toLocaleTimeString()}</Text><Text style={styles.muted}>O'ynagan: {Math.floor(elapsed / 60)} soat {elapsed % 60} daqiqa · {session.payment_method === "pay_after_play" ? "Pay After Play" : "Oldindan to'lov"}</Text><View style={styles.activeBarHighlight}><Text style={styles.activeBarLabel}>BAR BUYURTMALARI</Text><Text style={styles.activeBarItems}>{(session.service_items ?? []).map((item) => item.name + " ×" + item.quantity).join(", ") || "Buyurtma yo'q"}</Text><Text style={styles.activeBarAmount}>Bar jami: {money(serviceTotal)}</Text></View><View style={styles.activeSessionTotals}><Text style={styles.activeGameAmount}>O'yin haqi: {money(sessionBreakdown(session).gameAmount)}</Text><Text style={styles.activeTotalAmount}>Joriy jami: {money(sessionBreakdown(session).total)}</Text></View></View>; })}
           {!sessions.length && <Text style={styles.muted}>Faol seans yo'q.</Text>}
@@ -1523,4 +1638,51 @@ const styles = StyleSheet.create({
   pcWarningMessage: { color: "#f3f4f6", fontSize: 14, fontWeight: "700", textAlign: "center", lineHeight: 21, marginTop: 10 },
   sessionStartModalCard: { maxHeight: "88%" },
   sessionStartScroll: { maxHeight: "62%", flexGrow: 0, flexShrink: 1 },
+  mapPanel: { backgroundColor: "#15191f", borderColor: "#343c48", borderWidth: 1, borderRadius: 14, padding: 14, marginTop: 18 },
+  mapPanelHeader: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10, marginBottom: 12 },
+  mapPanelTitle: { color: "#f3f4f6", fontSize: 17, fontWeight: "900" },
+  mapPanelHint: { color: "#929ba8", fontSize: 10, lineHeight: 15, marginTop: 4 },
+  mapSelectedCount: { color: "#f5c400", fontSize: 11, fontWeight: "900", textAlign: "right" },
+  mapLegend: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 12 },
+  mapLegendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+  mapLegendDot: { width: 9, height: 9, borderRadius: 3 },
+  mapLegendBusy: { backgroundColor: "#ffd34e" },
+  mapLegendReserved: { backgroundColor: "#318ed9" },
+  mapLegendFree: { backgroundColor: "#858e99" },
+  mapLegendOffline: { backgroundColor: "#e2535e" },
+  mapLegendText: { color: "#aab3bf", fontSize: 10 },
+  mapFloor: { flexDirection: "column", gap: 14 },
+  mapFloorWide: { flexDirection: "row", alignItems: "flex-start" },
+  mapMainColumn: { width: "100%" },
+  mapMainColumnWide: { flex: 1.75, minWidth: 0 },
+  mapSideZones: { width: "100%", gap: 14 },
+  mapSideZonesWide: { width: 330, flexShrink: 0 },
+  mapZone: { backgroundColor: "#11151a", borderColor: "#454e5a", borderWidth: 1, borderRadius: 13, padding: 12, minWidth: 0 },
+  mapZoneHeader: { marginBottom: 11 },
+  mapZoneTitle: { color: "#f2f3f5", fontSize: 14, fontWeight: "900" },
+  mapZoneMeta: { color: "#a3adba", fontSize: 9, marginTop: 3 },
+  mapZoneHz: { color: "#7f8997", fontSize: 9, marginTop: 2 },
+  mapMainRows: { gap: 8, paddingBottom: 2 },
+  mapMainRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 1 },
+  mapPcRow: { flex: 1, flexDirection: "row", gap: 7 },
+  mapAisle: { width: 32, height: 68, borderLeftWidth: 1, borderRightWidth: 1, borderStyle: "dashed", borderColor: "#454d58", alignItems: "center", justifyContent: "center" },
+  mapAisleText: { color: "#77818e", fontSize: 8, fontWeight: "800", letterSpacing: 1, transform: [{ rotate: "-90deg" }] },
+  mapMiniGrid: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  mapPc: { flex: 1, minWidth: 0, minHeight: 68, paddingVertical: 9, paddingHorizontal: 3, borderRadius: 8, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  mapPcCompact: { flexBasis: "18%", flexGrow: 0, minHeight: 64, paddingVertical: 8, paddingHorizontal: 2 },
+  mapPcBusy: { backgroundColor: "#a97808", borderColor: "#ffd34e" },
+  mapPcReserved: { backgroundColor: "#12365a", borderColor: "#2878bc" },
+  mapPcFree: { backgroundColor: "#353b44", borderColor: "#59616c" },
+  mapPcOffline: { backgroundColor: "#4b2025", borderColor: "#b44a55" },
+  mapPcSelected: { borderColor: "#f5c400", borderWidth: 2, shadowColor: "#f5c400", shadowOpacity: 0.45, shadowRadius: 7, elevation: 5 },
+  mapPcUnavailable: { opacity: 0.88 },
+  mapPcNumber: { color: "#fff", fontSize: 10, fontWeight: "900", textAlign: "center" },
+  mapPcStatus: { color: "#d0d5dc", fontSize: 8, marginTop: 4, textAlign: "center", fontWeight: "700" },
+  mapActions: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 12 },
+  mapClearButton: { backgroundColor: "#20242b", borderColor: "#3b4551", borderWidth: 1, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8 },
+  mapClearText: { color: "#d2d8e0", fontSize: 11, fontWeight: "800" },
+  mapStartButton: { backgroundColor: "#f5c400", borderColor: "#f5c400", borderWidth: 1, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8 },
+  mapStartDisabled: { opacity: 0.4 },
+  mapStartText: { color: "#141414", fontSize: 11, fontWeight: "900" },
+  mapFootnote: { color: "#e5c95a", fontSize: 10, marginTop: 8 },
 });
