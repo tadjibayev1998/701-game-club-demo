@@ -50,9 +50,13 @@ const demoSeed = () => {
       { id: zone.id * 10 + 2, zone_id: zone.id, period_code: "night", period_name: "18:00–10:00", hourly_rate: [12000, 17000, 22000, 30000][zone.id - 1], currency: "UZS", is_active: true },
     ]),
     tiers: [
-      { id: 1, customer_type: "ordinary", paid_amount: 30000, bonus_amount: 0, is_active: true },
-      { id: 2, customer_type: "ordinary", paid_amount: 100000, bonus_amount: 10000, is_active: true },
-      { id: 3, customer_type: "vip", paid_amount: 100000, bonus_amount: 15000, is_active: true },
+      { id: 1, customer_type: "ordinary", paid_amount: 40000, bonus_amount: 8000, is_active: true },
+      { id: 2, customer_type: "ordinary", paid_amount: 100000, bonus_amount: 30000, is_active: true },
+      { id: 3, customer_type: "ordinary", paid_amount: 200000, bonus_amount: 80000, is_active: true },
+      { id: 4, customer_type: "ordinary", paid_amount: 500000, bonus_amount: 250000, is_active: true },
+      { id: 5, customer_type: "ordinary", paid_amount: 1000000, bonus_amount: 1000000, is_active: true },
+      { id: 6, customer_type: "vip", paid_amount: 100000, bonus_amount: 40000, is_active: true },
+      { id: 7, customer_type: "vip", paid_amount: 200000, bonus_amount: 100000, is_active: true },
     ],
     expenses: [
       { id: 1, category: "electricity", description: "Elektr energiyasi", amount: 1250000, payment_method: "cash", created_at: new Date(now - 86400000).toISOString() },
