@@ -252,6 +252,26 @@ export default function App() {
   }, [page, loadCustomers, loadProducts, loadZoneRates, loadTeam, loadReport, loadExpenses, user]);
 
   const zoneById = useMemo(() => new Map(zones.map((zone) => [zone.id, zone])), [zones]);
+  const groupPricePreview = useMemo(() => {
+    const minutes = sessionStartMode === "timed" ? Math.max(0, Math.round(Number(sessionDuration) * 60)) : 60;
+    const start = new Date(clockNow);
+    const rows = selectedPcIds
+      .map((id) => pcs.find((pc) => pc.id === id))
+      .filter((pc): pc is PC => Boolean(pc))
+      .sort((a, b) => a.pc_number - b.pc_number)
+      .map((pc) => {
+        let amount = 0;
+        for (let minute = 0; minute < minutes; minute += 1) {
+          const at = new Date(start.getTime() + minute * 60000);
+          const hour = at.getHours();
+          const period = hour >= 10 && hour < 18 ? "day" : "night";
+          const rate = zoneRates.find((item) => item.zone_id === pc.zone_id && item.period_code === period)?.hourly_rate ?? 0;
+          amount += rate / 60;
+        }
+        return { pc, amount: Math.ceil(amount) };
+      });
+    return { rows, total: rows.reduce((sum, row) => sum + row.amount, 0), minutes };
+  }, [selectedPcIds, pcs, zoneRates, sessionStartMode, sessionDuration, clockNow]);
   useEffect(() => { const timer = setInterval(() => setClockNow(Date.now()), 30000); return () => clearInterval(timer); }, []);
 
   const reservationCustomerMatches = useMemo(() => {
@@ -1249,6 +1269,23 @@ export default function App() {
               <Text style={styles.cardTitle}>Necha soat o'ynaydi</Text>
               <Text style={styles.muted}>O'ynash muddatini soatlarda belgilang.</Text>
             </Pressable>
+            <View style={styles.rowCard}>
+              <Text style={styles.cardTitle}>Tanlangan PC lar narxi</Text>
+              <Text style={styles.muted}>{sessionStartMode === "timed" ? `Muddat: ${sessionDuration || "0"} soat` : "Pay After Play: quyida 1 soatlik hisob ko'rsatilgan."}</Text>
+              {groupPricePreview.rows.map(({ pc, amount }) => {
+                const zone = pc.zone_id ? zoneById.get(pc.zone_id) : null;
+                return <View key={pc.id} style={styles.rowBetween}>
+                  <Text style={styles.buttonText}>PC {String(pc.pc_number).padStart(2, "0")} · {zone?.name ?? "Zona"}</Text>
+                  <Text style={styles.cardTitle}>{money(amount)}</Text>
+                </View>;
+              })}
+              <View style={[styles.rowBetween, { borderTopWidth: 1, borderTopColor: "#343a45", paddingTop: 10, marginTop: 8 }]}>
+                <Text style={styles.cardTitle}>{sessionStartMode === "timed" ? "JAMI" : "JAMI / 1 SOAT"}</Text>
+                <Text style={styles.activeTotalAmount}>{money(groupPricePreview.total)}</Text>
+              </View>
+              {selectedPcIds.length >= 10 && <Text style={styles.muted}>9+1 aksiyasi qo'llanadi: har 10 ta tanlovdan 1 ta PC bepul. Yakuniy summa bepul PC ajratilgach kamayadi.</Text>}
+              {sessionStartMode === "pay_after_play" && <Text style={styles.muted}>Pay After Play rejimida yakuniy summa o'ynalgan vaqt va tarif o'zgarishiga qarab hisoblanadi.</Text>}
+            </View>
             {sessionStartMode === "timed" && <>
               <Text style={styles.muted}>Seans davomiyligi (soat, 0.25–12)</Text>
               <TextInput style={styles.input} value={sessionDuration} onChangeText={setSessionDuration} keyboardType="decimal-pad" placeholder="Masalan: 2" placeholderTextColor="#737d8c" />
