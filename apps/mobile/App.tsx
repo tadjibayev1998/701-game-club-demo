@@ -1340,11 +1340,10 @@ export default function App() {
                     {item.is_complimentary && <Text style={styles.closePcFree}>9+1 BEPUL PC</Text>}
                   </View>
                 </View>
-                <View style={styles.closeInfoSection}>
+                {customer && <View style={styles.closeInfoSection}>
                   <Text style={styles.closeInfoLabel}>MIJOZ</Text>
-                  <Text style={styles.closeInfoValue}>{customer?.full_name ?? "Walk-in"}</Text>
-                  <Text style={styles.closeInfoMeta}>Mijoz ID: {item.customer_id ?? "—"}</Text>
-                </View>
+                  <Text style={styles.closeInfoValue}>{customer.full_name}</Text>
+                </View>}
                 <View style={styles.closeInfoSection}>
                   <Text style={styles.closeInfoLabel}>SEANS VAQTI</Text>
                   <Text style={styles.closeInfoValue}>Yoqilgan: {new Date(item.started_at).toLocaleString()}</Text>
