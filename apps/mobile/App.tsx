@@ -119,6 +119,7 @@ export default function App() {
   const [topUpAmount, setTopUpAmount] = useState("30000");
   const [topUpMethod, setTopUpMethod] = useState<"cash" | "card">("cash");
   const [sessionDuration, setSessionDuration] = useState("60");
+  const [dayPackageEnabled, setDayPackageEnabled] = useState(false);
   const [sessionCustomerId, setSessionCustomerId] = useState("");
   const [sessionPaymentMethod, setSessionPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [sessionStartPaymentMethod, setSessionStartPaymentMethod] = useState<"cash" | "card" | "balance" | "pay_after_play">("pay_after_play");
@@ -606,25 +607,27 @@ export default function App() {
   async function handleStartGroup() {
     if (selectedPcIds.length < 1 || selectedPcIds.length > 64) { setError("1 dan 64 tagacha PC tanlang."); return; }
     if (!shift) { setError("Avval kassir smenasini oching."); return; }
-    const duration = Number(sessionDuration);
-    if (!Number.isInteger(duration) || duration < 15 || duration > 720) { setError("Seans muddati 15–720 daqiqa bo'lishi kerak."); return; }
+    const duration = dayPackageEnabled ? 480 : Number(sessionDuration);
+    if (!dayPackageEnabled && (!Number.isInteger(duration) || duration < 15 || duration > 720)) { setError("Seans muddati 15–720 daqiqa bo'lishi kerak."); return; }
+    if (dayPackageEnabled && selectedPcIds.some((id) => pcs.find((pc) => pc.id === id)?.zone_id !== 1)) { setError("Kunduzgi paket faqat Main Zone uchun. Faqat Main Zone PC larini tanlang."); return; }
     const customerId = sessionCustomerId.trim() ? Number(sessionCustomerId) : null;
     if (customerId !== null && (!Number.isInteger(customerId) || customerId <= 0)) { setError("Mijoz ID noto'g'ri."); return; }
     if (sessionStartPaymentMethod === "balance" && customerId === null) { setError("Balansdan to'lov uchun mijozni tanlang."); return; }
     setBusy(true); setError("");
     try {
-      const scope = `session-group:actor:${user?.id ?? "unknown"}:${[...selectedPcIds].sort((a, b) => a - b).join(",")}:${customerId ?? "walkin"}:${duration}:${sessionStartPaymentMethod}`;
+      const scope = `session-group:actor:${user?.id ?? "unknown"}:${[...selectedPcIds].sort((a, b) => a - b).join(",")}:${customerId ?? "walkin"}:${duration}:${sessionStartPaymentMethod}:${dayPackageEnabled ? "day-package" : "hourly"}`;
       const idempotencyKey = await getIdempotencyKey(scope);
       const result = await api<{ id: number; group_size: number; complimentary_pc_id: number | null }>(
         "/session-groups", token,
         { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
-          body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration, payment_method: sessionStartPaymentMethod, balance_source: "bonus_first" }) },
+          body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration, payment_method: sessionStartPaymentMethod, balance_source: "bonus_first", day_package: dayPackageEnabled }) },
         apiBase,
       );
       const bonusPc = result.complimentary_pc_id ? pcs.find((pc) => pc.id === result.complimentary_pc_id)?.pc_number : null;
       setError(bonusPc ? `Seans boshlandi. 9+1: PC ${bonusPc} bepul.` : `${result.group_size} ta PC uchun seans boshlandi.`);
       await clearIdempotencyKey(scope);
       setSelectedPcIds([]);
+      setDayPackageEnabled(false);
       await loadData(token!);
     } catch (e) { setError(e instanceof Error ? e.message : "Seans boshlanmadi"); }
     finally { setBusy(false); }
@@ -863,8 +866,15 @@ export default function App() {
         {page === "pcs" && <>
           <Text style={styles.heading}>Kompyuterlar</Text>
           <View style={styles.rowCard}>
-            <Text style={styles.muted}>Seans muddati (15–720 daqiqa)</Text>
-            <TextInput style={styles.input} value={sessionDuration} onChangeText={setSessionDuration} keyboardType="numeric" />
+            <Text style={styles.muted}>Seans turi</Text>
+            <View style={styles.buttonRow}>
+              <Pressable style={[styles.secondaryButton, !dayPackageEnabled && styles.selectedButton]} onPress={() => setDayPackageEnabled(false)}><Text style={styles.buttonText}>Oddiy tarif</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, dayPackageEnabled && styles.selectedButton]} onPress={() => setDayPackageEnabled(true)}><Text style={styles.buttonText}>Kunduzgi paket · 40 000 so'm</Text></Pressable>
+            </View>
+            {dayPackageEnabled ? <Text style={styles.muted}>10:00–18:00 · 8 soat · faqat Main Zone · har bir PC uchun 40 000 so'm. Paketni 10:00–18:00 oralig'ida boshlash mumkin.</Text> : <>
+              <Text style={styles.muted}>Seans muddati (15–720 daqiqa)</Text>
+              <TextInput style={styles.input} value={sessionDuration} onChangeText={setSessionDuration} keyboardType="numeric" />
+            </>}
             <Text style={styles.muted}>Mijoz ID (ixtiyoriy)</Text>
             <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
             <Text style={styles.muted}>To'lov tartibi</Text>
