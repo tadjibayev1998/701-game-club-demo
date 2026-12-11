@@ -600,6 +600,7 @@ export default function App() {
     if (!Number.isInteger(duration) || duration < 15 || duration > 720) { setError("Seans muddati 15–720 daqiqa bo'lishi kerak."); return; }
     const customerId = sessionCustomerId.trim() ? Number(sessionCustomerId) : null;
     if (customerId !== null && (!Number.isInteger(customerId) || customerId <= 0)) { setError("Mijoz ID noto'g'ri."); return; }
+    if (sessionStartPaymentMethod === "balance" && customerId === null) { setError("Asosiy balansdan to'lov uchun mijoz ID kiriting."); return; }
     setBusy(true); setError("");
     try {
       const scope = `session-group:actor:${user?.id ?? "unknown"}:${[...selectedPcIds].sort((a, b) => a - b).join(",")}:${customerId ?? "walkin"}:${duration}`;
