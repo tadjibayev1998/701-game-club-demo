@@ -32,7 +32,7 @@ const demoSeed = () => {
       customer_id: customers[index % customers.length].id,
       started_at: new Date(now - (20 + index * 7) * 60000).toISOString(),
       expires_at: new Date(now + (35 + index * 8) * 60000).toISOString(),
-      is_complimentary: index === 8, status: "active",
+      is_complimentary: index === 8, status: "active", payment_method: "pay_after_play", service_items: [],
     };
   });
   const products = [
@@ -75,6 +75,42 @@ const demoSeed = () => {
 };
 
 let demoState = demoSeed();
+function calculateSessionAmount(session: DemoRecord, end: Date): number {
+  if (session.is_complimentary) return 0;
+  const start = new Date(session.started_at);
+  const stop = end < start ? start : end;
+  let total = 0;
+  let segmentMinutes = 0;
+  let segmentRate = -1;
+  const flush = () => { if (segmentMinutes > 0 && segmentRate >= 0) total += Math.ceil(segmentMinutes) * segmentRate / 60; };
+  for (let t = start.getTime(); t < stop.getTime(); t += 60000) {
+    const date = new Date(t);
+    const hour = date.getHours();
+    const period = hour >= 10 && hour < 18 ? "day" : "night";
+    const rate = demoState.rates.find((item) => item.zone_id === demoState.pcs.find((pc) => pc.id === session.pc_id)?.zone_id && item.period_code === period)?.hourly_rate ?? 0;
+    if (rate !== segmentRate) { flush(); segmentMinutes = 0; segmentRate = rate; }
+    segmentMinutes += 1;
+  }
+  flush();
+  const services = (session.service_items ?? []).reduce((sum: number, item: DemoRecord) => sum + Number(item.total ?? 0), 0);
+  return Math.round(total + services);
+}
+function settleSessionPayment(method: string, customerId: number | null | undefined, amount: number) {
+  if (amount <= 0) return;
+  if (method === "balance") {
+    const customer = demoState.customers.find((item) => item.id === Number(customerId));
+    if (!customer) throw new Error("Balansdan to'lash uchun mijoz biriktirilgan bo'lishi kerak.");
+    if (customer.paid_balance + customer.bonus_balance < amount) throw new Error("Mijoz balansida mablag' yetarli emas.");
+    const bonusUsed = Math.min(customer.bonus_balance, amount);
+    customer.bonus_balance -= bonusUsed;
+    customer.paid_balance -= amount - bonusUsed;
+  } else {
+    if (!demoState.shift || demoState.shift.status !== "open") throw new Error("Avval kassir smenasini oching.");
+    const key = method === "card" ? "expected_card" : "expected_cash";
+    demoState.shift[key] = Number(demoState.shift[key] ?? 0) + amount;
+  }
+}
+
 export function resetDemoData() { demoState = demoSeed(); }
 
 function demoRequest<T>(path: string, init: RequestInit = {}): T {
@@ -144,11 +180,14 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     const linkedSession = body.pc_session_id ? demoState.sessions.find((item) => item.id === Number(body.pc_session_id)) : null;
     if (body.pc_session_id && !linkedSession) throw new Error("Demo faol seansi topilmadi.");
     if (linkedSession?.is_complimentary) throw new Error("9+1 bepul PC uchun qo'shimcha xizmat savdosi demo rejimida taqiqlangan.");
+    const saleLines: DemoRecord[] = [];
     for (const line of body.lines ?? []) {
       const product = demoState.products.find((item) => item.id === line.product_id);
       if (!product || product.stock_quantity < line.quantity) throw new Error("Demo omborida mahsulot yetarli emas.");
       product.stock_quantity -= line.quantity; total += product.sale_price * line.quantity;
+      saleLines.push({ product_id: product.id, name: product.name, quantity: line.quantity, unit_price: product.sale_price, total: product.sale_price * line.quantity });
     }
+    if (linkedSession) linkedSession.service_items = [...(linkedSession.service_items ?? []), ...saleLines];
     if (body.payment_method === "balance" && body.customer_id) {
       const customer = demoState.customers.find((item) => item.id === Number(body.customer_id));
       if (!customer) throw new Error("Demo mijoz topilmadi.");
@@ -161,6 +200,10 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
         customer.bonus_balance -= bonusUsed;
         customer.paid_balance -= total - bonusUsed;
       }
+    }
+    if (body.payment_method !== "balance" && demoState.shift) {
+      const key = body.payment_method === "card" ? "expected_card" : "expected_cash";
+      demoState.shift[key] = Number(demoState.shift[key] ?? 0) + total;
     }
     log("service.sale", "sale"); return { total_amount: total, replayed: false } as T;
   }
@@ -175,8 +218,8 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
   if (cleanPath === "/session-groups" && method === "POST") {
     const groupId = demoState.nextId.session;
     const pcIds = Array.isArray(body.pc_ids) ? body.pc_ids as number[] : [];
-    if (![1, 5, 10].includes(pcIds.length) || new Set(pcIds).size !== pcIds.length) {
-      throw new Error("Demo rejimida 1, 5 yoki 10 ta takrorlanmaydigan PC tanlang.");
+    if (pcIds.length < 1 || pcIds.length > 64 || new Set(pcIds).size !== pcIds.length) {
+      throw new Error("1 dan 64 tagacha takrorlanmaydigan PC tanlang.");
     }
     const selectedPcs = pcIds.map((pcId) => demoState.pcs.find((item) => item.id === pcId));
     if (selectedPcs.some((pc) => !pc || pc.connection_status !== "online" || pc.operational_status !== "active" || demoState.sessions.some((session) => session.pc_id === pc!.id))) {
@@ -199,10 +242,12 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     }, 0);
     if (body.payment_method === "balance") {
       const customer = demoState.customers.find((item) => item.id === Number(body.customer_id));
-      if (!customer) throw new Error("Asosiy balansdan to'lov uchun mijozni tanlang.");
-      if (customer.paid_balance < totalAmount) throw new Error("Mijozning asosiy balansida mablag' yetarli emas.");
-      customer.paid_balance -= totalAmount;
-    } else if (demoState.shift) {
+      if (!customer) throw new Error("Mijoz balansidan to'lov uchun mijozni tanlang.");
+      if (customer.paid_balance + customer.bonus_balance < totalAmount) throw new Error("Mijoz balansida mablag' yetarli emas.");
+      const bonusUsed = Math.min(customer.bonus_balance, totalAmount);
+      customer.bonus_balance -= bonusUsed;
+      customer.paid_balance -= totalAmount - bonusUsed;
+    } else if (body.payment_method !== "pay_after_play" && demoState.shift) {
       const key = body.payment_method === "card" ? "expected_card" : "expected_cash";
       demoState.shift[key] = Number(demoState.shift[key] ?? 0) + totalAmount;
     }
@@ -211,8 +256,10 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
       if (pc) demoState.sessions.push({
         id: demoState.nextId.session++, group_id: groupId, pc_id: pcId, pc_number: pc.pc_number,
         customer_id: body.customer_id ?? null, started_at: startTime.toISOString(),
-        expires_at: endTime.toISOString(),
+        expires_at: body.payment_method === "pay_after_play" ? null : endTime.toISOString(),
         is_complimentary: complimentaryPcId === pcId, status: "active",
+        payment_method: body.payment_method ?? "cash", prepaid_amount: body.payment_method === "pay_after_play" ? 0 : Math.round(totalAmount / Math.max(1, pcIds.length - (complimentaryPcId ? 1 : 0))),
+        service_items: [],
       });
     });
     log("session_group.start", "session_group", groupId);
@@ -226,9 +273,14 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
   if (sessionMatch) {
     const id = Number(sessionMatch[1]); const session = demoState.sessions.find((item) => item.id === id);
     if (!session) return { ok: true } as T;
-    if (sessionMatch[2] === "close") demoState.sessions = demoState.sessions.filter((item) => item.id !== id);
-    else session.expires_at = new Date(new Date(session.expires_at ?? now).getTime() + Number(body.additional_minutes ?? 60) * 60000).toISOString();
-    log(`session.${sessionMatch[2]}`, "session", id); return session as T;
+    if (sessionMatch[2] === "close") {
+      const amount = session.is_complimentary ? 0 : calculateSessionAmount(session, new Date(now));
+      settleSessionPayment(body.payment_method ?? "cash", body.customer_id ?? session.customer_id, amount);
+      demoState.sessions = demoState.sessions.filter((item) => item.id !== id);
+      log("session.close", "session", id); return { ...session, settled_amount: amount } as T;
+    }
+    session.expires_at = new Date(new Date(session.expires_at ?? now).getTime() + Number(body.additional_minutes ?? 60) * 60000).toISOString();
+    log("session.extend", "session", id); return session as T;
   }
   if (cleanPath.startsWith("/customers/") && cleanPath.endsWith("/debit") && method === "POST") {
     const customerId = Number(cleanPath.split("/")[2]);
