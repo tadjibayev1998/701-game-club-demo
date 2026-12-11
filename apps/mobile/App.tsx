@@ -42,6 +42,7 @@ type ExpenseRecord = { id: number; category: string; description: string; amount
 type ZoneHourlyRate = { id: number; zone_id: number; period_code: string; period_name: string; hourly_rate: number; currency: string; is_active: boolean };
 type StaffUser = { id: number; username: string; full_name: string; role: string; is_active: boolean; created_at: string };
 type AuditEntry = { id: number; actor_user_id: number | null; action: string; entity_type: string; entity_id: string | null; details: string; created_at: string };
+type Reservation = { id: number; pc_id: number; pc_number: number; customer_id: number; customer_name: string; customer_login: string; start_at: string; status: "reserved" | "cancelled"; created_at: string };
 type InventoryAlerts = { low_stock: ServiceProduct[]; expired: ServiceProduct[]; expiring_soon: ServiceProduct[] };
 type Report = {
   actual_receipts: { cash: number; card: number; total: number; customer_top_up_receipts: number };
@@ -50,7 +51,7 @@ type Report = {
   expenses: { total: number };
   estimated_operating_profit: number;
 };
-type Page = "overview" | "pcs" | "customers" | "services" | "tariffs" | "team" | "finance";
+type Page = "overview" | "pcs" | "reservations" | "customers" | "services" | "tariffs" | "team" | "finance";
 const normalizeApiBase = (value: string) => {
   const parsed = new URL(value.trim());
   if (!["http:", "https:"].includes(parsed.protocol) || !parsed.host) {
@@ -74,6 +75,11 @@ export default function App() {
   const [zones, setZones] = useState<Zone[]>([]);
   const [pcs, setPcs] = useState<PC[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [reservationPcNumber, setReservationPcNumber] = useState("");
+  const [reservationCustomerId, setReservationCustomerId] = useState("");
+  const [reservationDate, setReservationDate] = useState(todayDateInput());
+  const [reservationTime, setReservationTime] = useState("18:00");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [report, setReport] = useState<Report | null>(null);
   const [reportStart, setReportStart] = useState(todayDateInput());
@@ -153,6 +159,7 @@ export default function App() {
       api<Customer[]>("/customers", authToken, {}, apiBase),
     ]);
     setZones(zoneData); setPcs(pcData); setSessions(sessionData); setShift(shiftData); setZoneRates(rateData); setCustomers(customerData);
+    setReservations(authToken === "701-DEMO" ? await api<Reservation[]>("/reservations", authToken, {}, apiBase) : []);
   }, [apiBase]);
 
   const loadCustomers = useCallback(async () => {
@@ -250,7 +257,7 @@ export default function App() {
     const query = search.trim().toLowerCase();
     if (!query) return customers;
     return customers.filter((customer) =>
-      customer.full_name.toLowerCase().includes(query) || customer.phone.includes(query)
+      customer.full_name.toLowerCase().includes(query) || customer.phone.includes(query) || (customer.username ?? "").toLowerCase().includes(query)
     );
   }, [customers, search]);
 
@@ -720,6 +727,38 @@ export default function App() {
     finally { setBusy(false); }
   }
 
+
+  async function handleCreateReservation() {
+    const pcNumber = Number(reservationPcNumber);
+    const customerId = Number(reservationCustomerId);
+    const pc = pcs.find((item) => item.pc_number === pcNumber);
+    const customer = customers.find((item) => item.id === customerId);
+    const startAt = new Date(reservationDate + "T" + reservationTime + ":00");
+    if (!Number.isInteger(pcNumber) || !pc) { setError("PC raqamini 1–64 oralig'ida tanlang."); return; }
+    if (!customer) { setError("Mavjud mijoz hisobini tanlang."); return; }
+    if (Number.isNaN(startAt.getTime()) || startAt.getTime() <= Date.now()) { setError("Bron vaqti kelajakda bo'lishi kerak."); return; }
+    setBusy(true); setError("");
+    try {
+      await api<Reservation>("/reservations", token, { method: "POST", body: JSON.stringify({ pc_id: pc.id, customer_id: customer.id, start_at: startAt.toISOString() }) }, apiBase);
+      setReservationPcNumber(""); setReservationCustomerId("");
+      setReservations(await api<Reservation[]>("/reservations", token, {}, apiBase));
+    } catch (e) { setError(e instanceof Error ? e.message : "Bron yaratilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCancelReservation(reservation: Reservation) {
+    Alert.alert("Bronni bekor qilish", "PC " + reservation.pc_number + " uchun " + reservation.customer_name + " bronini bekor qilasizmi?", [
+      { text: "Ortga", style: "cancel" },
+      { text: "Bekor qilish", style: "destructive", onPress: () => {
+        setBusy(true);
+        void api<Reservation>("/reservations/" + reservation.id + "/cancel", token, { method: "POST" }, apiBase)
+          .then(async () => setReservations(await api<Reservation[]>("/reservations", token, {}, apiBase)))
+          .catch((e) => setError(e instanceof Error ? e.message : "Bron bekor qilinmadi"))
+          .finally(() => setBusy(false));
+      } },
+    ]);
+  }
+
   async function handleCreateCustomer() {
     const login = newCustomerLogin.trim();
     const customerPassword = newCustomerPassword;
@@ -845,7 +884,7 @@ export default function App() {
   const active = sessions.length;
   const canManagePC = user.role === "admin" || user.role === "manager";
   const online = pcs.filter((pc) => pc.connection_status === "online").length;
-  const free = pcs.filter((pc) => pc.connection_status === "online" && pc.operational_status === "active" && !sessions.some((s) => s.pc_id === pc.id)).length;
+  const free = pcs.filter((pc) => pc.connection_status === "online" && pc.operational_status === "active" && !sessions.some((s) => s.pc_id === pc.id) && !reservations.some((item) => item.pc_id === pc.id && item.status === "reserved")).length;
 
   return (
     <SafeAreaView style={styles.safe}>
