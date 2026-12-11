@@ -228,6 +228,16 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     else session.expires_at = new Date(new Date(session.expires_at ?? now).getTime() + Number(body.additional_minutes ?? 60) * 60000).toISOString();
     log(`session.${sessionMatch[2]}`, "session", id); return session as T;
   }
+  if (cleanPath.startsWith("/customers/") && cleanPath.endsWith("/debit") && method === "POST") {
+    const customerId = Number(cleanPath.split("/")[2]);
+    const customer = demoState.customers.find((item) => item.id === customerId);
+    const amount = Number(body.amount ?? 0);
+    if (!customer || !Number.isSafeInteger(amount) || amount <= 0) throw new Error("Mijoz yoki summa noto'g'ri.");
+    if (customer.paid_balance < amount) throw new Error("Asosiy balansda mablag' yetarli emas.");
+    customer.paid_balance -= amount;
+    log("customer.paid_balance.debit", "customer", customer.id);
+    return { debited_amount: amount, paid_balance: customer.paid_balance } as T;
+  }
   const customerMatch = cleanPath.match(/^\/customers\/(\d+)\/(top-ups|type)$/);
   if (customerMatch) {
     const customer = demoState.customers.find((item) => item.id === Number(customerMatch[1]));
