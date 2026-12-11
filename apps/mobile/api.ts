@@ -50,6 +50,8 @@ const demoSeed = () => {
       { id: zone.id * 10 + 2, zone_id: zone.id, period_code: "night", period_name: "18:00–10:00", hourly_rate: [12000, 17000, 22000, 30000][zone.id - 1], currency: "UZS", is_active: true },
     ]),
     tiers: [
+      { id: 8, customer_type: "ordinary", paid_amount: 30000, bonus_amount: 6000, is_active: true },
+      { id: 9, customer_type: "ordinary", paid_amount: 50000, bonus_amount: 15000, is_active: true },
       { id: 1, customer_type: "ordinary", paid_amount: 40000, bonus_amount: 8000, is_active: true },
       { id: 2, customer_type: "ordinary", paid_amount: 100000, bonus_amount: 30000, is_active: true },
       { id: 3, customer_type: "ordinary", paid_amount: 200000, bonus_amount: 80000, is_active: true },
