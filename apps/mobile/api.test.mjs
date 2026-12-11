@@ -217,16 +217,17 @@ test("transferring a session to an empty PC preserves its timer and group", asyn
   const startedAt = session.started_at;
   const expiry = session.expires_at;
   const groupId = session.group_id;
-  const moved = await call(`/sessions/${session.id}/transfer`, "POST", { target_pc_id: 19 });
-  assert.equal(moved.pc_id, 19);
-  assert.equal(moved.pc_number, 19);
+  const moved = await call(`/sessions/${session.id}/transfer`, "POST", { target_pc_id: 51 });
+  assert.equal(moved.pc_id, 51);
+  assert.equal(moved.pc_number, 51);
+  assert.equal(moved.billing_zone_id, 1);
   assert.equal(moved.started_at, startedAt);
   assert.equal(moved.expires_at, expiry);
   assert.equal(moved.group_id, groupId);
   const active = await call("/sessions/active");
   const movedGroup = active.filter((item) => item.group_id === groupId);
   assert.equal(movedGroup.length, 1);
-  assert.equal(movedGroup[0].pc_id, 19);
+  assert.equal(movedGroup[0].pc_id, 51);
   await assert.rejects(() => call(`/sessions/${session.id}/transfer`, "POST", { target_pc_id: 4 }), /band|tayyor/);
 });
 
