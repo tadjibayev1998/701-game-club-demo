@@ -187,6 +187,24 @@ test("session group accepts more than ten PCs and supports pay-after-play", asyn
   assert.equal(group.length, 12);
   assert.ok(group.every((item) => item.payment_method === "pay_after_play"));
   assert.ok(group.every((item) => item.prepaid_amount === 0));
+  assert.ok(group.every((item) => item.expires_at === null));
+});
+
+test("timed group session sets an expiry for every selected PC", async () => {
+  resetDemoData();
+  const pcIds = [1, 3, 5, 7, 9, 11, 13, 15, 19, 21, 23, 25, 29, 31, 33];
+  const startedAt = Date.now();
+  const result = await call("/session-groups", "POST", {
+    pc_ids: pcIds,
+    duration_minutes: 120,
+    payment_method: "cash",
+  });
+  const group = (await call("/sessions/active")).filter((item) => item.group_id === result.id);
+  assert.equal(group.length, 15);
+  assert.ok(group.every((item) => item.payment_method === "cash"));
+  assert.ok(group.every((item) => item.expires_at !== null));
+  assert.ok(group.every((item) => Math.abs(new Date(item.expires_at).getTime() - (startedAt + 120 * 60000)) < 5000));
+  assert.ok(group.every((item) => item.prepaid_amount > 0));
 });
 
 test("bar sale linked to an active session is added to the close bill only", async () => {
