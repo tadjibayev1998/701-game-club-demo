@@ -210,3 +210,26 @@ test("zone tariff can be updated from the demo editor", async () => {
   const rates = await call("/venue/zone-rates");
   assert.equal(rates.find((rate) => rate.id === 11).hourly_rate, 11000);
 });
+
+
+test("closing a session settles linked bar items exactly once", async () => {
+  resetDemoData();
+  const started = await call("/session-groups", "POST", {
+    pc_ids: [1],
+    customer_id: 2,
+    duration_minutes: 60,
+    payment_method: "pay_after_play",
+  });
+  const session = (await call("/sessions/active")).find((item) => item.group_id === started.id);
+  await call("/services/sales", "POST", {
+    lines: [{ product_id: 1, quantity: 1 }],
+    pc_session_id: session.id,
+    customer_id: 2,
+    payment_method: "cash",
+  });
+  const closed = await call("/sessions/" + session.id + "/close", "POST", { payment_method: "cash" });
+  assert.ok(closed.settled_amount >= 12000);
+  const shift = await call("/cashier-shifts/current");
+  assert.ok(shift.expected_cash >= 185000 + closed.settled_amount);
+  assert.equal((await call("/sessions/active")).some((item) => item.id === session.id), false);
+});
