@@ -917,6 +917,7 @@ export default function App() {
   async function confirmSessionClose() {
     if (!pendingClose) return;
     await handleCloseSession(pendingClose.session, pendingClose.group);
+    setSelectedPcIds([]);
     setPendingClose(null);
   }
 
@@ -970,7 +971,6 @@ export default function App() {
     return "free";
   };
   const toggleMapPc = (pc: PC) => {
-    const available = mapPcStatus(pc) === "free" && pc.operational_status === "active";
     if (busy) return;
     setSelectedPcIds((current) => current.includes(pc.id)
       ? current.filter((id) => id !== pc.id)
@@ -995,7 +995,7 @@ export default function App() {
           status === "offline" && styles.mapPcOffline,
           status === "free" && styles.mapPcFree,
           selected && styles.mapPcSelected,
-          (status !== "free" || !shift) && styles.mapPcUnavailable,
+          status !== "free" && styles.mapPcUnavailable,
         ]}
       >
         <Text numberOfLines={1} style={styles.mapPcNumber}>PC {pc.pc_number}</Text>
