@@ -641,7 +641,7 @@ export default function App() {
     const duration = mode === "pay_after_play" ? 0 : Math.round(hours * 60);
     if (mode === "timed" && (!Number.isFinite(hours) || hours < 0.25 || hours > 12 || Math.abs(hours * 4 - Math.round(hours * 4)) > 0.0001)) { setError("Seans muddati 0.25–12 soat oralig'ida, 15 daqiqalik qadam bilan bo'lishi kerak."); return; }
     const customerId = sessionCustomerId.trim() ? Number(sessionCustomerId) : null;
-    if (sessionCustomerId.trim() && (!Number.isInteger(customerId) || customerId <= 0)) { setError("Tanlangan mijoz noto'g'ri. Qayta tanlang."); return; }
+    if (sessionCustomerId.trim() && (customerId === null || !Number.isInteger(customerId) || customerId <= 0)) { setError("Tanlangan mijoz noto'g'ri. Qayta tanlang."); return; }
     const paymentMethod = mode === "pay_after_play" ? "pay_after_play" : sessionStartPaymentMethod;
     if (paymentMethod === "balance" && customerId === null) { setError("Balansdan to'lov uchun mijozni tanlang."); return; }
     setBusy(true); setError("");
@@ -1285,18 +1285,8 @@ export default function App() {
                 <View style={styles.buttonRow}>
                   {([["cash", "Naqd"], ["card", "Karta"], ["balance", "Mijoz balansi"]] as const).map(([value, label]) => <Pressable key={value} style={[styles.secondaryButton, sessionStartPaymentMethod === value && styles.selectedButton]} onPress={() => setSessionStartPaymentMethod(value)}><Text style={styles.buttonText}>{label}</Text></Pressable>)}
                 </View>
-                <Text style={styles.muted}>Mijoz ismi (ixtiyoriy; balansdan to'lovda majburiy)</Text>
-                {sessionCustomerId ? <View style={styles.rowCard}>
-                  <Text style={styles.cardTitle}>{customers.find((customer) => customer.id === Number(sessionCustomerId))?.full_name ?? sessionCustomerSearch}</Text>
-                  <Pressable onPress={() => { setSessionCustomerId(""); setSessionCustomerSearch(""); }}><Text style={styles.link}>Mijozni almashtirish</Text></Pressable>
-                </View> : <>
-                  <TextInput style={styles.input} value={sessionCustomerSearch} onChangeText={setSessionCustomerSearch} placeholder="Mijoz ismini yozing..." placeholderTextColor="#737d8c" />
-                  {sessionCustomerMatches.map((customer) => <Pressable key={customer.id} style={styles.customerChoice} onPress={() => { setSessionCustomerId(String(customer.id)); setSessionCustomerSearch(customer.full_name); }}>
-                    <Text style={styles.cardTitle}>{customer.full_name}</Text>
-                    <Text style={styles.muted}>{customer.username ? "@" + customer.username : "Mijoz"} · ID {customer.id}</Text>
-                  </Pressable>)}
-                  {!!sessionCustomerSearch.trim() && sessionCustomerMatches.length === 0 && <Text style={styles.muted}>Mos mijoz topilmadi.</Text>}
-                </>}
+                <Text style={styles.muted}>Mijoz ID (ixtiyoriy; balansdan to'lovda majburiy)</Text>
+                <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
               </>}
               {sessionStartMode === "pay_after_play" && <>
                 <Text style={styles.muted}>Mijoz ismi (ixtiyoriy)</Text>
