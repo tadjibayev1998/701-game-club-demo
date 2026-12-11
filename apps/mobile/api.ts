@@ -71,8 +71,9 @@ const demoSeed = (): DemoState => {
       { id: 3, customer_type: "ordinary", paid_amount: 200000, bonus_amount: 80000, is_active: true },
       { id: 4, customer_type: "ordinary", paid_amount: 500000, bonus_amount: 250000, is_active: true },
       { id: 5, customer_type: "ordinary", paid_amount: 1000000, bonus_amount: 1000000, is_active: true },
-      { id: 6, customer_type: "vip", paid_amount: 100000, bonus_amount: 40000, is_active: true },
-      { id: 7, customer_type: "vip", paid_amount: 200000, bonus_amount: 100000, is_active: true },
+      { id: 6, customer_type: "vip", paid_amount: 50000, bonus_amount: 20000, is_active: true },
+      { id: 7, customer_type: "vip", paid_amount: 100000, bonus_amount: 40000, is_active: true },
+      { id: 8, customer_type: "vip", paid_amount: 200000, bonus_amount: 100000, is_active: true },
     ],
     expenses: [
       { id: 1, category: "electricity", description: "Elektr energiyasi", amount: 1250000, payment_method: "cash", created_at: new Date(now - 86400000).toISOString() },
