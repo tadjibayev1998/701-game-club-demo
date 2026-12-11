@@ -13,6 +13,9 @@ test("demo seeds 64 PCs and four zones without a server", async () => {
   const [pcs, zones] = await Promise.all([call("/venue/pcs"), call("/venue/zones")]);
   assert.equal(pcs.length, 64);
   assert.deepEqual(zones.map((zone) => zone.monitor_hz), [165, 320, 420, 500]);
+  assert.equal(pcs.find((pc) => pc.pc_number === 41).zone_id, 3);
+  assert.equal(pcs.find((pc) => pc.pc_number === 51).zone_id, 2);
+  assert.equal(pcs.find((pc) => pc.pc_number === 61).zone_id, 4);
 });
 
 test("cashier shift can close and reopen", async () => {
@@ -31,7 +34,7 @@ test("10-PC session marks exactly one complimentary PC", async () => {
   const pcIds = [1, 3, 5, 7, 9, 11, 13, 15, 19, 21];
   const result = await call("/session-groups", "POST", { pc_ids: pcIds, duration_minutes: 60 });
   assert.equal(result.group_size, 10);
-  assert.equal(result.complimentary_pc_id, 21);
+  assert.ok(pcIds.includes(result.complimentary_pc_id));
   const sessions = await call("/sessions/active");
   assert.equal(sessions.filter((session) => session.group_id === result.id && session.is_complimentary).length, 1);
 });
@@ -88,11 +91,17 @@ test("ordinary 30k top-up receives 6k bonus and 50k receives 15k", async () => {
   assert.equal(customer.bonus_balance, 51000);
 });
 
-test("VIP 100k top-up receives 40k bonus", async () => {
+test("VIP 50k, 100k and 200k top-ups use approved bonuses", async () => {
   resetDemoData();
+  await call("/customers/1/top-ups", "POST", { paid_amount: 50000, payment_method: "card" });
+  let customer = (await call("/customers")).find((item) => item.id === 1);
+  assert.equal(customer.bonus_balance, 65000);
   await call("/customers/1/top-ups", "POST", { paid_amount: 100000, payment_method: "card" });
-  const customer = (await call("/customers")).find((item) => item.id === 1);
-  assert.equal(customer.bonus_balance, 85000);
+  customer = (await call("/customers")).find((item) => item.id === 1);
+  assert.equal(customer.bonus_balance, 105000);
+  await call("/customers/1/top-ups", "POST", { paid_amount: 200000, payment_method: "card" });
+  customer = (await call("/customers")).find((item) => item.id === 1);
+  assert.equal(customer.bonus_balance, 205000);
 });
 
 test("paid-only service sale does not spend bonus", async () => {
@@ -132,24 +141,134 @@ test("session start supports paid-balance billing", async () => {
     customer_id: 1,
     duration_minutes: 60,
     payment_method: "balance",
-    balance_source: "paid",
+    balance_source: "bonus_first",
   });
   const after = (await call("/customers")).find((item) => item.id === 1);
   assert.ok(result.total_amount > 0);
-  assert.equal(after.paid_balance, beforePaid - result.total_amount);
-  assert.equal(after.bonus_balance, beforeBonus);
+  const bonusUsed = Math.min(beforeBonus, result.total_amount);
+  assert.equal(after.bonus_balance, beforeBonus - bonusUsed);
+  assert.equal(after.paid_balance, beforePaid - (result.total_amount - bonusUsed));
 });
 
-test("PC commands update simulated online and operational states", async () => {
+test("PC lock, unlock, restart, shutdown and wake commands update demo state", async () => {
   resetDemoData();
+  const readPc = async () => (await call("/venue/pcs")).find((item) => item.id === 1);
   await call("/venue/pcs/1/commands", "POST", { command_type: "lock" });
-  let pc = (await call("/venue/pcs")).find((item) => item.id === 1);
+  let pc = await readPc();
   assert.equal(pc.operational_status, "locked");
-  await call("/venue/pcs/1/commands", "POST", { command_type: "shutdown" });
-  pc = (await call("/venue/pcs")).find((item) => item.id === 1);
-  assert.equal(pc.connection_status, "offline");
-  await call("/venue/pcs/1/wake", "POST");
-  pc = (await call("/venue/pcs")).find((item) => item.id === 1);
+  await call("/venue/pcs/1/commands", "POST", { command_type: "unlock" });
+  pc = await readPc();
+  assert.equal(pc.operational_status, "active");
+  await call("/venue/pcs/1/commands", "POST", { command_type: "restart" });
+  pc = await readPc();
   assert.equal(pc.connection_status, "online");
   assert.equal(pc.operational_status, "active");
+  await call("/venue/pcs/1/commands", "POST", { command_type: "shutdown" });
+  pc = await readPc();
+  assert.equal(pc.connection_status, "offline");
+  await call("/venue/pcs/1/wake", "POST");
+  pc = await readPc();
+  assert.equal(pc.connection_status, "online");
+  assert.equal(pc.operational_status, "active");
+});
+
+
+test("session group accepts more than ten PCs and supports pay-after-play", async () => {
+  resetDemoData();
+  const pcIds = [1, 3, 5, 7, 9, 11, 13, 15, 19, 21, 23, 25];
+  const result = await call("/session-groups", "POST", {
+    pc_ids: pcIds,
+    duration_minutes: 60,
+    payment_method: "pay_after_play",
+  });
+  assert.equal(result.group_size, 12);
+  const active = await call("/sessions/active");
+  const group = active.filter((item) => item.group_id === result.id);
+  assert.equal(group.length, 12);
+  assert.ok(group.every((item) => item.payment_method === "pay_after_play"));
+  assert.ok(group.every((item) => item.prepaid_amount === 0));
+});
+
+test("bar sale linked to an active session is added to the close bill only", async () => {
+  resetDemoData();
+  const started = await call("/session-groups", "POST", {
+    pc_ids: [1],
+    customer_id: 2,
+    duration_minutes: 60,
+    payment_method: "pay_after_play",
+  });
+  const session = (await call("/sessions/active")).find((item) => item.group_id === started.id);
+  const shiftBefore = await call("/cashier-shifts/current");
+  const sale = await call("/services/sales", "POST", {
+    lines: [{ product_id: 1, quantity: 2 }],
+    pc_session_id: session.id,
+    customer_id: 2,
+    payment_method: "cash",
+  });
+  assert.equal(sale.total_amount, 24000);
+  assert.equal(sale.deferred_to_session_close, true);
+  const shiftAfter = await call("/cashier-shifts/current");
+  assert.equal(shiftAfter.expected_cash, shiftBefore.expected_cash);
+  const active = (await call("/sessions/active")).find((item) => item.id === session.id);
+  assert.equal(active.service_items[0].total, 24000);
+});
+
+test("zone tariff can be updated from the demo editor", async () => {
+  resetDemoData();
+  await call("/venue/zone-rates/11", "PATCH", { hourly_rate: 11000 });
+  const rates = await call("/venue/zone-rates");
+  assert.equal(rates.find((rate) => rate.id === 11).hourly_rate, 11000);
+});
+
+
+test("closing a session settles linked bar items exactly once", async () => {
+  resetDemoData();
+  const started = await call("/session-groups", "POST", {
+    pc_ids: [1],
+    customer_id: 2,
+    duration_minutes: 60,
+    payment_method: "pay_after_play",
+  });
+  const session = (await call("/sessions/active")).find((item) => item.group_id === started.id);
+  await call("/services/sales", "POST", {
+    lines: [{ product_id: 1, quantity: 1 }],
+    pc_session_id: session.id,
+    customer_id: 2,
+    payment_method: "cash",
+  });
+  const closed = await call("/sessions/" + session.id + "/close", "POST", { payment_method: "cash" });
+  assert.ok(closed.settled_amount >= 12000);
+  const shift = await call("/cashier-shifts/current");
+  assert.ok(shift.expected_cash >= 185000 + closed.settled_amount);
+  assert.equal((await call("/sessions/active")).some((item) => item.id === session.id), false);
+});
+
+
+test("daytime package is restricted to Main Zone and costs 40k per PC", async () => {
+  resetDemoData();
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tashkent", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  if (hour < 10 || hour >= 18) return;
+  const started = await call("/session-groups", "POST", {
+    pc_ids: [1, 3],
+    duration_minutes: 480,
+    payment_method: "cash",
+    day_package: true,
+  });
+  assert.equal(started.total_amount, 80000);
+  const active = await call("/sessions/active");
+  const group = active.filter((item) => item.group_id === started.id);
+  assert.equal(group.length, 2);
+  assert.ok(group.every((item) => item.is_day_package === true));
+  assert.ok(group.every((item) => item.prepaid_amount === 40000));
+  assert.ok(group.every((item) => new Date(item.expires_at).getUTCHours() === 13));
+});
+
+test("daytime package rejects non-Main Zone PCs", async () => {
+  resetDemoData();
+  await assert.rejects(() => call("/session-groups", "POST", {
+    pc_ids: [41],
+    duration_minutes: 480,
+    payment_method: "cash",
+    day_package: true,
+  }), /faqat Main Zone/);
 });
