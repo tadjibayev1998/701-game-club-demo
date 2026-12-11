@@ -269,7 +269,7 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     const id = Number(cleanPath.split("/")[2]);
     const group = demoState.sessions.filter((item) => item.group_id === id);
     const paymentMethod = body.payment_method ?? "cash";
-    const total = group.reduce((sum, session) => sum + (session.is_complimentary ? 0 : calculateSessionAmount(session, new Date(now))), 0);
+    const total = group.reduce((sum, session) => sum + (session.is_complimentary ? 0 : Math.max(0, calculateSessionAmount(session, new Date(now)) - Number(session.prepaid_amount ?? 0))), 0);
     settleSessionPayment(paymentMethod, body.customer_id ?? group.find((item) => item.customer_id)?.customer_id, total);
     demoState.sessions = demoState.sessions.filter((item) => item.group_id !== id);
     log("session_group.close", "session_group", id); return { ok: true, total_amount: total } as T;
@@ -279,7 +279,7 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     const id = Number(sessionMatch[1]); const session = demoState.sessions.find((item) => item.id === id);
     if (!session) return { ok: true } as T;
     if (sessionMatch[2] === "close") {
-      const amount = session.is_complimentary ? 0 : calculateSessionAmount(session, new Date(now));
+      const amount = session.is_complimentary ? 0 : Math.max(0, calculateSessionAmount(session, new Date(now)) - Number(session.prepaid_amount ?? 0));
       settleSessionPayment(body.payment_method ?? "cash", body.customer_id ?? session.customer_id, amount);
       demoState.sessions = demoState.sessions.filter((item) => item.id !== id);
       log("session.close", "session", id); return { ...session, settled_amount: amount } as T;
