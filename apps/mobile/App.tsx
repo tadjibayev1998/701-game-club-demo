@@ -33,7 +33,7 @@ async function deleteStoredValue(key: string): Promise<void> {
 type User = { id: number; username: string; full_name: string; role: string };
 type Zone = { id: number; code: string; name: string; monitor_hz: number };
 type PC = { id: number; pc_number: number; display_name: string; zone_id: number | null; connection_status: string; operational_status: string };
-type Session = { id: number; group_id: number; pc_id: number; pc_number: number; customer_id: number | null; started_at: string; expires_at: string | null; is_complimentary: boolean; status: string; payment_method?: string; prepaid_amount?: number; service_items?: { name: string; quantity: number; unit_price: number; total: number }[] };
+type Session = { id: number; group_id: number; pc_id: number; pc_number: number; billing_zone_id?: number | null; customer_id: number | null; started_at: string; expires_at: string | null; is_complimentary: boolean; status: string; payment_method?: string; prepaid_amount?: number; service_items?: { name: string; quantity: number; unit_price: number; total: number }[] };
 type Customer = { id: number; full_name: string; phone: string; customer_type: string; paid_balance: number; bonus_balance: number; is_active: boolean };
 type Shift = { id: number; status: string; opening_cash: number; expected_cash: number | null; expected_card: number | null; actual_cash: number | null; actual_card: number | null };
 type TopUpTier = { id: number; customer_type: string; paid_amount: number; bonus_amount: number; is_active: boolean };
@@ -783,7 +783,7 @@ export default function App() {
     for (let t = start; t < end; t += 60000) {
       const hour = new Date(t).getHours();
       const period = hour >= 10 && hour < 18 ? "day" : "night";
-      const rate = zoneRates.find((item) => item.zone_id === pc?.zone_id && item.period_code === period)?.hourly_rate ?? 0;
+      const rate = zoneRates.find((item) => item.zone_id === (session.billing_zone_id ?? pc?.zone_id) && item.period_code === period)?.hourly_rate ?? 0;
       if (rate !== segmentRate) { flush(); segmentMinutes = 0; segmentRate = rate; }
       segmentMinutes += 1;
     }
