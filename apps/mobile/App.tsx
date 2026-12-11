@@ -150,6 +150,7 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const idempotencyCache = useRef<Record<string, string>>({});
+  const pcWarningTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadData = useCallback(async (authToken: string) => {
     const [zoneData, pcData, sessionData, shiftData, rateData, customerData] = await Promise.all([
@@ -757,7 +758,12 @@ export default function App() {
     const activeSession = sessions.find((item) => item.pc_id === pc.id);
     const activeReservation = reservations.find((item) => item.pc_id === pc.id && item.status === "reserved");
     const showPcWarning = (title: string, message: string) => {
+      if (pcWarningTimeout.current) clearTimeout(pcWarningTimeout.current);
       setError(message);
+      pcWarningTimeout.current = setTimeout(() => {
+        setError((current) => current === message ? "" : current);
+        pcWarningTimeout.current = null;
+      }, 2000);
       if (Platform.OS !== "web") Alert.alert(title, message);
     };
     if (activeSession) {
