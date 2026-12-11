@@ -93,7 +93,7 @@ export default function App() {
   const [staffFullName, setStaffFullName] = useState("");
   const [staffPassword, setStaffPassword] = useState("");
   const [staffRole, setStaffRole] = useState<"admin" | "manager" | "cashier">("cashier");
-  const [tariffAmount, setTariffAmount] = useState("");
+  const [tariffEdits, setTariffEdits] = useState<Record<number, string>>({});
   const [productName, setProductName] = useState("");
   const [productCategory, setProductCategory] = useState<"drink" | "sweet">("drink");
   const [productCost, setProductCost] = useState("0");
@@ -125,7 +125,7 @@ export default function App() {
   const [pendingClose, setPendingClose] = useState<{ session: Session; group: boolean } | null>(null);
   const [closePaymentMethod, setClosePaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [clockNow, setClockNow] = useState(Date.now());
-  const [serviceBalanceSource, setServiceBalanceSource] = useState<"paid" | "bonus_first">("paid");
+  const [serviceBalanceSource, setServiceBalanceSource] = useState<"paid" | "bonus_first">("bonus_first");
   const [manualDebitAmount, setManualDebitAmount] = useState("10000");
   const [selectedPcIds, setSelectedPcIds] = useState<number[]>([]);
   const [page, setPage] = useState<Page>("overview");
@@ -537,7 +537,7 @@ export default function App() {
   }
 
   async function handleUpdateTariff(rate: ZoneHourlyRate) {
-    const amount = Number(tariffAmount);
+    const amount = Number(tariffEdits[rate.id] ?? rate.hourly_rate);
     if (!Number.isSafeInteger(amount) || amount <= 0) { setError("Tarif summasini musbat butun son sifatida kiriting."); return; }
     setBusy(true); setError("");
     try {
@@ -545,7 +545,7 @@ export default function App() {
         method: "PATCH",
         body: JSON.stringify({ hourly_rate: amount }),
       }, apiBase);
-      setTariffAmount("");
+      setTariffEdits((current) => ({ ...current, [rate.id]: String(amount) }));
       await loadZoneRates();
     } catch (e) { setError(e instanceof Error ? e.message : "Tarif yangilanmadi"); }
     finally { setBusy(false); }
@@ -609,7 +609,7 @@ export default function App() {
     if (!Number.isInteger(duration) || duration < 15 || duration > 720) { setError("Seans muddati 15–720 daqiqa bo'lishi kerak."); return; }
     const customerId = sessionCustomerId.trim() ? Number(sessionCustomerId) : null;
     if (customerId !== null && (!Number.isInteger(customerId) || customerId <= 0)) { setError("Mijoz ID noto'g'ri."); return; }
-    if (sessionStartPaymentMethod === "balance" && customerId === null) { setError("Asosiy balansdan to'lov uchun mijoz ID kiriting."); return; }
+    if (sessionStartPaymentMethod === "balance" && customerId === null) { setError("Balansdan to'lov uchun mijozni tanlang."); return; }
     setBusy(true); setError("");
     try {
       const scope = `session-group:actor:${user?.id ?? "unknown"}:${[...selectedPcIds].sort((a, b) => a - b).join(",")}:${customerId ?? "walkin"}:${duration}:${sessionStartPaymentMethod}`;
@@ -617,7 +617,7 @@ export default function App() {
       const result = await api<{ id: number; group_size: number; complimentary_pc_id: number | null }>(
         "/session-groups", token,
         { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
-          body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration, payment_method: sessionStartPaymentMethod, balance_source: "paid" }) },
+          body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration, payment_method: sessionStartPaymentMethod, balance_source: "bonus_first" }) },
         apiBase,
       );
       const bonusPc = result.complimentary_pc_id ? pcs.find((pc) => pc.id === result.complimentary_pc_id)?.pc_number : null;
@@ -842,7 +842,7 @@ export default function App() {
             <View style={styles.buttonRow}>
               {([["pay_after_play", "O'ynab bo'lgach"], ["cash", "Oldindan naqd"], ["card", "Oldindan karta"], ["balance", "Oldindan balans"]] as const).map(([value, label]) => <Pressable key={value} style={[styles.secondaryButton, sessionStartPaymentMethod === value && styles.selectedButton]} onPress={() => setSessionStartPaymentMethod(value)}><Text style={styles.buttonText}>{label}</Text></Pressable>)}
             </View>
-            <Text style={styles.muted}>Tanlangan PC: {selectedPcIds.length} ta (1–64 ta). Aynan 10 ta tanlansa, tizim 9+1 bonus PC ni o'zi tanlaydi.</Text>
+            <Text style={styles.muted}>Tanlangan PC: {selectedPcIds.length} ta. Aynan 10 ta tanlansa, tizim 9+1 bonus PC ni o'zi tanlaydi.</Text>
             <Pressable style={styles.primaryButton} onPress={handleStartGroup} disabled={busy || !shift || selectedPcIds.length < 1}><Text style={styles.primaryText}>Seansni boshlash ({selectedPcIds.length})</Text></Pressable>
           </View>
           {pcs.map((pc) => {
@@ -861,7 +861,7 @@ export default function App() {
                     <Pressable style={styles.secondaryButton} onPress={() => setPendingClose({ session, group: true })} disabled={busy}><Text style={styles.buttonText}>Guruhni yopish</Text></Pressable>}
                 </View>
               </> : <View style={styles.buttonRow}>
-                <Pressable style={[styles.secondaryButton, selectedPcIds.includes(pc.id) && styles.selectedButton]} onPress={() => setSelectedPcIds((current) => current.includes(pc.id) ? current.filter((id) => id !== pc.id) : current.length < 10 ? [...current, pc.id] : current)} disabled={busy || !shift || pc.connection_status !== "online" || pc.operational_status !== "active"}>
+                <Pressable style={[styles.secondaryButton, selectedPcIds.includes(pc.id) && styles.selectedButton]} onPress={() => setSelectedPcIds((current) => current.includes(pc.id) ? current.filter((id) => id !== pc.id) : current.length < 64 ? [...current, pc.id] : current)} disabled={busy || !shift || pc.connection_status !== "online" || pc.operational_status !== "active"}>
                   <Text style={styles.buttonText}>{selectedPcIds.includes(pc.id) ? "Tanlovdan olish" : "Seans uchun tanlash"}</Text>
                 </Pressable>
                 {canManagePC && pc.connection_status !== "online" && <Pressable style={styles.secondaryButton} onPress={() => handlePcCommand(pc, "wake")} disabled={busy}><Text style={styles.buttonText}>Wake</Text></Pressable>}
@@ -912,14 +912,22 @@ export default function App() {
         {page === "services" && <>
           <Text style={styles.heading}>Mahsulotlar va savdo</Text>
           <View style={styles.rowCard}>
-            <Text style={styles.cardTitle}>Savdo sozlamalari</Text>
-            <TextInput style={styles.input} value={serviceQuantity} onChangeText={setServiceQuantity} keyboardType="numeric" placeholder="Miqdor" placeholderTextColor="#737d8c" />
-            <TextInput style={styles.input} value={serviceCustomerId} onChangeText={setServiceCustomerId} keyboardType="numeric" placeholder="Mijoz ID (ixtiyoriy)" placeholderTextColor="#737d8c" />
-            <TextInput style={styles.input} value={serviceSessionId} onChangeText={setServiceSessionId} keyboardType="numeric" placeholder="Faol seans ID (ixtiyoriy)" placeholderTextColor="#737d8c" />
+            <Text style={styles.cardTitle}>Tezkor savdo</Text>
+            <Text style={styles.muted}>Miqdor</Text>
+            <TextInput style={styles.input} value={serviceQuantity} onChangeText={setServiceQuantity} keyboardType="numeric" placeholder="1" placeholderTextColor="#737d8c" />
+            <Text style={styles.muted}>Mijoz (ixtiyoriy)</Text>
             <View style={styles.buttonRow}>
-              <Pressable style={[styles.secondaryButton, servicePaymentMethod === "cash" && styles.selectedButton]} onPress={() => setServicePaymentMethod("cash")}><Text style={styles.buttonText}>Naqd</Text></Pressable>
-              <Pressable style={[styles.secondaryButton, servicePaymentMethod === "card" && styles.selectedButton]} onPress={() => setServicePaymentMethod("card")}><Text style={styles.buttonText}>Karta</Text></Pressable>
-              {!!serviceCustomerId.trim() && <Pressable style={[styles.secondaryButton, servicePaymentMethod === "balance" && styles.selectedButton]} onPress={() => setServicePaymentMethod("balance")}><Text style={styles.buttonText}>Mijoz balansi</Text></Pressable>}
+              <Pressable style={[styles.secondaryButton, !serviceCustomerId && styles.selectedButton]} onPress={() => setServiceCustomerId("")}><Text style={styles.buttonText}>Walk-in</Text></Pressable>
+              {customers.map((customer) => <Pressable key={customer.id} style={[styles.secondaryButton, serviceCustomerId === String(customer.id) && styles.selectedButton]} onPress={() => setServiceCustomerId(String(customer.id))}><Text style={styles.buttonText}>{customer.full_name}</Text></Pressable>)}
+            </View>
+            <Text style={styles.muted}>PC seansi (ixtiyoriy)</Text>
+            <View style={styles.buttonRow}>
+              <Pressable style={[styles.secondaryButton, !serviceSessionId && styles.selectedButton]} onPress={() => setServiceSessionId("")}><Text style={styles.buttonText}>Seansga bog'lamaslik</Text></Pressable>
+              {sessions.filter((session) => !session.is_complimentary).map((session) => <Pressable key={session.id} style={[styles.secondaryButton, serviceSessionId === String(session.id) && styles.selectedButton]} onPress={() => { setServiceSessionId(String(session.id)); if (session.customer_id) setServiceCustomerId(String(session.customer_id)); }}><Text style={styles.buttonText}>PC {session.pc_number}</Text></Pressable>)}
+            </View>
+            <Text style={styles.muted}>To'lov</Text>
+            <View style={styles.buttonRow}>
+              {([["cash", "Naqd"], ["card", "Karta"], ["balance", "Mijoz balansi"]] as const).map(([value, label]) => <Pressable key={value} style={[styles.secondaryButton, servicePaymentMethod === value && styles.selectedButton]} onPress={() => setServicePaymentMethod(value)}><Text style={styles.buttonText}>{label}</Text></Pressable>)}
             </View>
           </View>
           {canManagePC && <View style={styles.rowCard}>
@@ -964,17 +972,13 @@ export default function App() {
         </>}
         {page === "tariffs" && user.role === "admin" && <>
           <Text style={styles.heading}>Zona tariflari</Text>
-          <View style={styles.rowCard}>
-            <Text style={styles.muted}>Yangi soatlik narx (UZS)</Text>
-            <TextInput style={styles.input} value={tariffAmount} onChangeText={setTariffAmount} keyboardType="numeric" placeholder="Masalan: 12000" placeholderTextColor="#737d8c" />
-            <Text style={styles.muted}>Har bir tarif kartasida yangilashni tasdiqlang. O'zgarish audit jurnaliga yoziladi.</Text>
-          </View>
+          <Text style={styles.muted}>Har bir tarifni shu kartaning o'zida tahrirlang. Narxlar so'm/soat hisobida.</Text>
           {zoneRates.filter((rate) => rate.is_active).map((rate) => {
             const zone = zoneById.get(rate.zone_id);
             return <View key={rate.id} style={styles.rowCard}>
               <Text style={styles.cardTitle}>{zone?.name ?? `Zona #${rate.zone_id}`} · {rate.period_name}</Text>
-              <Text style={styles.balance}>{money(rate.hourly_rate)} / soat</Text>
-              <Pressable style={styles.secondaryButton} onPress={() => handleUpdateTariff(rate)} disabled={busy || !tariffAmount.trim()}><Text style={styles.buttonText}>Tarifni yangilash</Text></Pressable>
+              <TextInput style={styles.input} value={tariffEdits[rate.id] ?? String(rate.hourly_rate)} onChangeText={(value) => setTariffEdits((current) => ({ ...current, [rate.id]: value }))} keyboardType="numeric" />
+              <Pressable style={styles.primaryButton} onPress={() => handleUpdateTariff(rate)} disabled={busy || !String(tariffEdits[rate.id] ?? rate.hourly_rate).trim()}><Text style={styles.primaryText}>Saqlash</Text></Pressable>
             </View>;
           })}
         </>}
