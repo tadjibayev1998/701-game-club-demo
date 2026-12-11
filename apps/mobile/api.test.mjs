@@ -347,3 +347,29 @@ test("customer credentials accept one character, are unique, and remain visible 
   assert.equal(listed[0].username, "7");
   assert.equal(listed[0].password, "a");
 });
+
+test("admin reservation requires a future slot and existing customer, blocks duplicate PC bookings and active sessions", async () => {
+  resetDemoData();
+  const pcId = 1;
+  const startAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const reservation = await call("/reservations", "POST", { pc_id: pcId, customer_id: 2, start_at: startAt });
+  assert.equal(reservation.pc_number, 1);
+  assert.equal(reservation.customer_id, 2);
+  assert.equal(reservation.status, "reserved");
+  assert.equal((await call("/reservations")).length, 1);
+  await assert.rejects(() => call("/reservations", "POST", { pc_id: pcId, customer_id: 3, start_at: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString() }), /faol bron/);
+  await assert.rejects(() => call("/session-groups", "POST", { pc_ids: [pcId], duration_minutes: 60 }), /band|tayyor/);
+  await assert.rejects(() => call("/reservations", "POST", { pc_id: 3, customer_id: 999, start_at: startAt }), /mijoz hisobini/);
+  await assert.rejects(() => call("/reservations", "POST", { pc_id: 3, customer_id: 2, start_at: new Date(Date.now() - 1000).toISOString() }), /kelajak/);
+});
+
+test("cancelling an admin reservation releases the PC for a session", async () => {
+  resetDemoData();
+  const reservation = await call("/reservations", "POST", {
+    pc_id: 1, customer_id: 2, start_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  });
+  await call("/reservations/" + reservation.id + "/cancel", "POST");
+  assert.equal((await call("/reservations")).length, 0);
+  const started = await call("/session-groups", "POST", { pc_ids: [1], duration_minutes: 60 });
+  assert.equal(started.group_size, 1);
+});

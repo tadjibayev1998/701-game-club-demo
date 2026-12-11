@@ -42,6 +42,7 @@ type ExpenseRecord = { id: number; category: string; description: string; amount
 type ZoneHourlyRate = { id: number; zone_id: number; period_code: string; period_name: string; hourly_rate: number; currency: string; is_active: boolean };
 type StaffUser = { id: number; username: string; full_name: string; role: string; is_active: boolean; created_at: string };
 type AuditEntry = { id: number; actor_user_id: number | null; action: string; entity_type: string; entity_id: string | null; details: string; created_at: string };
+type Reservation = { id: number; pc_id: number; pc_number: number; customer_id: number; customer_name: string; customer_login: string; start_at: string; status: "reserved" | "cancelled"; created_at: string };
 type InventoryAlerts = { low_stock: ServiceProduct[]; expired: ServiceProduct[]; expiring_soon: ServiceProduct[] };
 type Report = {
   actual_receipts: { cash: number; card: number; total: number; customer_top_up_receipts: number };
@@ -50,7 +51,7 @@ type Report = {
   expenses: { total: number };
   estimated_operating_profit: number;
 };
-type Page = "overview" | "pcs" | "customers" | "services" | "tariffs" | "team" | "finance";
+type Page = "overview" | "pcs" | "reservations" | "customers" | "services" | "tariffs" | "team" | "finance";
 const normalizeApiBase = (value: string) => {
   const parsed = new URL(value.trim());
   if (!["http:", "https:"].includes(parsed.protocol) || !parsed.host) {
@@ -74,6 +75,11 @@ export default function App() {
   const [zones, setZones] = useState<Zone[]>([]);
   const [pcs, setPcs] = useState<PC[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [reservationPcNumber, setReservationPcNumber] = useState("");
+  const [reservationCustomerId, setReservationCustomerId] = useState("");
+  const [reservationDate, setReservationDate] = useState(todayDateInput());
+  const [reservationTime, setReservationTime] = useState("18:00");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [report, setReport] = useState<Report | null>(null);
   const [reportStart, setReportStart] = useState(todayDateInput());
@@ -153,6 +159,7 @@ export default function App() {
       api<Customer[]>("/customers", authToken, {}, apiBase),
     ]);
     setZones(zoneData); setPcs(pcData); setSessions(sessionData); setShift(shiftData); setZoneRates(rateData); setCustomers(customerData);
+    setReservations(authToken === "701-DEMO" ? await api<Reservation[]>("/reservations", authToken, {}, apiBase) : []);
   }, [apiBase]);
 
   const loadCustomers = useCallback(async () => {
@@ -250,7 +257,7 @@ export default function App() {
     const query = search.trim().toLowerCase();
     if (!query) return customers;
     return customers.filter((customer) =>
-      customer.full_name.toLowerCase().includes(query) || customer.phone.includes(query)
+      customer.full_name.toLowerCase().includes(query) || customer.phone.includes(query) || (customer.username ?? "").toLowerCase().includes(query)
     );
   }, [customers, search]);
 
@@ -720,6 +727,38 @@ export default function App() {
     finally { setBusy(false); }
   }
 
+
+  async function handleCreateReservation() {
+    const pcNumber = Number(reservationPcNumber);
+    const customerId = Number(reservationCustomerId);
+    const pc = pcs.find((item) => item.pc_number === pcNumber);
+    const customer = customers.find((item) => item.id === customerId);
+    const startAt = new Date(reservationDate + "T" + reservationTime + ":00");
+    if (!Number.isInteger(pcNumber) || !pc) { setError("PC raqamini 1–64 oralig'ida tanlang."); return; }
+    if (!customer) { setError("Mavjud mijoz hisobini tanlang."); return; }
+    if (Number.isNaN(startAt.getTime()) || startAt.getTime() <= Date.now()) { setError("Bron vaqti kelajakda bo'lishi kerak."); return; }
+    setBusy(true); setError("");
+    try {
+      await api<Reservation>("/reservations", token, { method: "POST", body: JSON.stringify({ pc_id: pc.id, customer_id: customer.id, start_at: startAt.toISOString() }) }, apiBase);
+      setReservationPcNumber(""); setReservationCustomerId("");
+      setReservations(await api<Reservation[]>("/reservations", token, {}, apiBase));
+    } catch (e) { setError(e instanceof Error ? e.message : "Bron yaratilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCancelReservation(reservation: Reservation) {
+    Alert.alert("Bronni bekor qilish", "PC " + reservation.pc_number + " uchun " + reservation.customer_name + " bronini bekor qilasizmi?", [
+      { text: "Ortga", style: "cancel" },
+      { text: "Bekor qilish", style: "destructive", onPress: () => {
+        setBusy(true);
+        void api<Reservation>("/reservations/" + reservation.id + "/cancel", token, { method: "POST" }, apiBase)
+          .then(async () => setReservations(await api<Reservation[]>("/reservations", token, {}, apiBase)))
+          .catch((e) => setError(e instanceof Error ? e.message : "Bron bekor qilinmadi"))
+          .finally(() => setBusy(false));
+      } },
+    ]);
+  }
+
   async function handleCreateCustomer() {
     const login = newCustomerLogin.trim();
     const customerPassword = newCustomerPassword;
@@ -845,7 +884,7 @@ export default function App() {
   const active = sessions.length;
   const canManagePC = user.role === "admin" || user.role === "manager";
   const online = pcs.filter((pc) => pc.connection_status === "online").length;
-  const free = pcs.filter((pc) => pc.connection_status === "online" && pc.operational_status === "active" && !sessions.some((s) => s.pc_id === pc.id)).length;
+  const free = pcs.filter((pc) => pc.connection_status === "online" && pc.operational_status === "active" && !sessions.some((s) => s.pc_id === pc.id) && !reservations.some((item) => item.pc_id === pc.id && item.status === "reserved")).length;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -857,14 +896,14 @@ export default function App() {
           <Pressable onPress={logout}><Text style={styles.logout}>Chiqish</Text></Pressable>
         </View>
       </View>
-      <View style={styles.tabs}>
-        {(["overview", "pcs", "customers", "services", "tariffs", "team", "finance"] as Page[]).filter((key) => (key !== "finance" || canManagePC) && (key !== "tariffs" || user.role === "admin") && (key !== "team" || canManagePC)).map((key) => (
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabContent}>
+        {(["overview", "pcs", "reservations", "customers", "services", "tariffs", "team", "finance"] as Page[]).filter((key) => (key !== "finance" || canManagePC) && (key !== "tariffs" || user.role === "admin") && (key !== "team" || canManagePC) && (key !== "reservations" || (canManagePC && token === "701-DEMO"))).map((key) => (
           <Pressable key={key} onPress={() => setPage(key)} accessibilityRole="button" accessibilityState={{ selected: page === key }} style={[styles.tab, page === key && styles.tabActive]}>
-            <Text numberOfLines={1} style={[styles.tabText, page === key && styles.tabTextActive]}>{({ overview: "Umumiy", pcs: "PC boshqaruvi", customers: "Mijozlar", services: "Savdo", tariffs: "Tariflar", team: "Xodimlar", finance: "Moliya" })[key]}</Text>
+            <Text numberOfLines={1} style={[styles.tabText, page === key && styles.tabTextActive]}>{({ overview: "Bosh sahifa", pcs: "Kompyuterlar", reservations: "Bronlar", customers: "Mijozlar", services: "Savdo", tariffs: "Tariflar", team: "Jamoa", finance: "Hisobot" })[key]}</Text>
           </Pressable>
         ))}
-      </View>
-      {token === "701-DEMO" && <View style={{ marginHorizontal: 12, marginTop: 10, padding: 10, borderRadius: 8, backgroundColor: "#38321a", borderWidth: 1, borderColor: "#77651e" }}><Text style={{ color: "#e8c82f", fontSize: 12, fontWeight: "800" }}>DEMO REJIMI · TEST MA’LUMOTLARI</Text><Text style={{ color: "#d6d0b4", fontSize: 11, marginTop: 3 }}>Bu amallar faqat telefon ichidagi vaqtinchalik demo ma’lumotlarini o‘zgartiradi. Klub serveriga ulanmagan.</Text></View>}
+      </ScrollView>
+      {token === "701-DEMO" && <View style={{ marginHorizontal: 16, marginTop: 8, padding: 9, borderRadius: 9, backgroundColor: "#211f17", borderWidth: 1, borderColor: "#514522" }}><Text style={{ color: "#e8c82f", fontSize: 12, fontWeight: "800" }}>DEMO REJIMI · TEST MA’LUMOTLARI</Text><Text style={{ color: "#d6d0b4", fontSize: 11, marginTop: 3 }}>Bu amallar faqat telefon ichidagi vaqtinchalik demo ma’lumotlarini o‘zgartiradi. Klub serveriga ulanmagan.</Text></View>}
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor="#e8c82f" />}>
         {!!error && <Text style={styles.error}>{error}</Text>}
         {page === "overview" && <>
@@ -905,9 +944,11 @@ export default function App() {
           {pcs.map((pc) => {
             const zone = pc.zone_id ? zoneById.get(pc.zone_id) : null;
             const session = sessions.find((item) => item.pc_id === pc.id);
+            const reservation = reservations.find((item) => item.pc_id === pc.id && item.status === "reserved");
             return <View key={pc.id} style={styles.rowCard}>
-              <View style={styles.rowBetween}><Text style={styles.cardTitle}>PC {String(pc.pc_number).padStart(2, "0")}</Text><Text style={styles.status}>{session ? "BAND" : pc.connection_status !== "online" ? "OFFLINE" : pc.operational_status === "locked" ? "BLOKLANGAN" : "BO'SH"}</Text></View>
+              <View style={styles.rowBetween}><Text style={styles.cardTitle}>PC {String(pc.pc_number).padStart(2, "0")}</Text><Text style={styles.status}>{session ? "BAND" : reservation ? "BRON" : pc.connection_status !== "online" ? "OFFLINE" : pc.operational_status === "locked" ? "BLOKLANGAN" : "BO'SH"}</Text></View>
               <Text style={styles.muted}>{zone?.name ?? "Zona belgilanmagan"} · {pc.display_name}</Text>
+              {reservation && !session && <Text style={styles.muted}>Bron: {reservation.customer_name} · {new Date(reservation.start_at).toLocaleString()}</Text>}
               {session ? <>
                 <Text style={styles.muted}>{session.is_complimentary ? "9+1 bepul PC" : "Faol seans"} · {session.expires_at ? new Date(session.expires_at).toLocaleTimeString() : "Cheklanmagan"}</Text>
                 <View style={styles.buttonRow}>
@@ -918,7 +959,7 @@ export default function App() {
                   {sessions.filter((item) => item.group_id === session.group_id).length > 1 && sessions.find((item) => item.group_id === session.group_id)?.id === session.id &&
                     <Pressable style={styles.secondaryButton} onPress={() => setPendingClose({ session, group: true })} disabled={busy}><Text style={styles.buttonText}>Guruhni yopish</Text></Pressable>}
                 </View>
-              </> : <View style={styles.buttonRow}>
+              </> : reservation ? <View style={styles.buttonRow}><Pressable style={styles.secondaryButton} onPress={() => setPage("reservations")}><Text style={styles.buttonText}>Bronni boshqarish</Text></Pressable></View> : <View style={styles.buttonRow}>
                 <Pressable style={[styles.secondaryButton, selectedPcIds.includes(pc.id) && styles.selectedButton]} onPress={() => setSelectedPcIds((current) => current.includes(pc.id) ? current.filter((id) => id !== pc.id) : current.length < 64 ? [...current, pc.id] : current)} disabled={busy || !shift || pc.connection_status !== "online" || pc.operational_status !== "active"}>
                   <Text style={styles.buttonText}>{selectedPcIds.includes(pc.id) ? "Tanlovdan olish" : "Seans uchun tanlash"}</Text>
                 </Pressable>
@@ -933,6 +974,37 @@ export default function App() {
               </View>}
             </View>;
           })}
+        </>}
+        {page === "reservations" && <>
+          <Text style={styles.heading}>Bronlarni boshqarish</Text>
+          <Text style={styles.muted}>Mavjud mijoz hisobiga PC va boshlanish vaqtini biriktiring. Bron yaratilgach, shu PC uchun yangi seans ochilmaydi.</Text>
+          <View style={styles.rowCard}>
+            <Text style={styles.cardTitle}>Yangi bron</Text>
+            <Text style={styles.fieldLabel}>PC raqami (1–64)</Text>
+            <TextInput style={styles.input} value={reservationPcNumber} onChangeText={setReservationPcNumber} keyboardType="number-pad" placeholder="Masalan: 12" placeholderTextColor="#737d8c" />
+            <Text style={styles.fieldLabel}>Mijoz hisobi</Text>
+            <View style={styles.customerPicker}>
+              {customers.map((customer) => <Pressable key={customer.id} style={[styles.customerChoice, reservationCustomerId === String(customer.id) && styles.selectedButton]} onPress={() => setReservationCustomerId(String(customer.id))}>
+                <Text style={styles.buttonText}>{customer.full_name || customer.username || ("Mijoz #" + customer.id)}</Text>
+                <Text style={styles.muted}>@{customer.username ?? "login yo'q"}</Text>
+              </Pressable>)}
+            </View>
+            <Text style={styles.fieldLabel}>Bron sanasi</Text>
+            <TextInput style={styles.input} value={reservationDate} onChangeText={setReservationDate} placeholder="YYYY-MM-DD" placeholderTextColor="#737d8c" />
+            <Text style={styles.fieldLabel}>Boshlanish vaqti</Text>
+            <TextInput style={styles.input} value={reservationTime} onChangeText={setReservationTime} placeholder="18:00" placeholderTextColor="#737d8c" />
+            <Pressable style={styles.primaryButton} onPress={handleCreateReservation} disabled={busy || !reservationPcNumber.trim() || !reservationCustomerId}>
+              <Text style={styles.primaryText}>{busy ? "Saqlanmoqda..." : "Bronni yaratish"}</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.sectionTitle}>Faol bronlar · {reservations.length}</Text>
+          {reservations.map((reservation) => <View key={reservation.id} style={styles.rowCard}>
+            <View style={styles.rowBetween}><Text style={styles.cardTitle}>PC {String(reservation.pc_number).padStart(2, "0")}</Text><Text style={styles.status}>BRON QILINGAN</Text></View>
+            <Text style={styles.muted}>{reservation.customer_name} · @{reservation.customer_login}</Text>
+            <Text style={styles.reservationTime}>{new Date(reservation.start_at).toLocaleString()}</Text>
+            <Pressable style={styles.secondaryButton} onPress={() => handleCancelReservation(reservation)} disabled={busy}><Text style={styles.buttonText}>Bronni bekor qilish</Text></Pressable>
+          </View>)}
+          {!reservations.length && <Text style={styles.muted}>Hozircha faol bron yo'q.</Text>}
         </>}
         {page === "customers" && <>
           <Text style={styles.heading}>Mijozlar</Text>
@@ -1222,7 +1294,7 @@ function Metric({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#101318" },
+  safe: { flex: 1, backgroundColor: "#0d1117" },
   loginWrap: { flex: 1, justifyContent: "center", padding: 28 },
   logo: { color: "#101318", backgroundColor: "#e8c82f", overflow: "hidden", borderRadius: 18, width: 76, height: 76, textAlign: "center", textAlignVertical: "center", fontSize: 30, fontWeight: "900", alignSelf: "center", marginBottom: 18 },
   brand: { color: "#e8c82f", fontSize: 12, fontWeight: "900", letterSpacing: 2 },
@@ -1258,9 +1330,10 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomColor: "#2a3039", borderBottomWidth: 1 },
   logout: { color: "#e8c82f", fontSize: 12, fontWeight: "800" },
   link: { color: "#e8c82f", fontSize: 11, fontWeight: "700", marginTop: 10 },
-  tabs: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8, paddingVertical: 7, gap: 6, borderBottomColor: "#2a3039", borderBottomWidth: 1, backgroundColor: "#101318" },
-  tab: { flexGrow: 1, flexBasis: "22%", minWidth: 0, paddingVertical: 12, paddingHorizontal: 7, borderRadius: 8, alignItems: "center", justifyContent: "center", minHeight: 42 },
-  tabActive: { backgroundColor: "#38321a" },
+  tabs: { flexGrow: 0, borderBottomColor: "#252c36", borderBottomWidth: 1, backgroundColor: "#101318" },
+  tabContent: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
+  tab: { paddingVertical: 10, paddingHorizontal: 13, borderRadius: 9, alignItems: "center", justifyContent: "center", minHeight: 38 },
+  tabActive: { backgroundColor: "#2c281b", borderWidth: 1, borderColor: "#6d5a20" },
   tabText: { color: "#929ba8", fontSize: 11, fontWeight: "700" },
   tabTextActive: { color: "#e8c82f" },
   content: { padding: 16, paddingBottom: 40 },
@@ -1268,8 +1341,12 @@ const styles = StyleSheet.create({
   metric: { backgroundColor: "#1b2028", borderColor: "#343c48", borderWidth: 1, borderRadius: 12, padding: 14, width: "48%", minHeight: 86 },
   metricValue: { color: "#f4f4f1", fontSize: 19, fontWeight: "800" },
   metricLabel: { color: "#929ba8", fontSize: 10, marginTop: 8 },
-  sectionTitle: { color: "#e8c82f", fontSize: 12, fontWeight: "900", marginTop: 22, marginBottom: 8 },
-  rowCard: { backgroundColor: "#1b2028", borderColor: "#343c48", borderWidth: 1, borderRadius: 11, padding: 13, marginTop: 8 },
+  sectionTitle: { color: "#d9bd45", fontSize: 12, fontWeight: "800", marginTop: 22, marginBottom: 8 },
+  fieldLabel: { color: "#c5ccd5", fontSize: 11, fontWeight: "700", marginTop: 12 },
+  customerPicker: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 6 },
+  customerChoice: { backgroundColor: "#202731", borderWidth: 1, borderColor: "#35404d", borderRadius: 9, padding: 10, minWidth: "46%" },
+  reservationTime: { color: "#f0d46b", fontSize: 15, fontWeight: "800", marginTop: 8 },
+  rowCard: { backgroundColor: "#171d26", borderColor: "#2a3441", borderWidth: 1, borderRadius: 13, padding: 14, marginTop: 9 },
   cardTitle: { color: "#f2f3f5", fontSize: 13, fontWeight: "800" },
   rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   status: { color: "#e8c82f", fontSize: 9, fontWeight: "900" },
