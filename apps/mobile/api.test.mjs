@@ -195,7 +195,7 @@ test("session group accepts more than ten PCs and supports pay-after-play", asyn
 test("9+1 complimentary PCs scale by each complete group of ten", async () => {
   resetDemoData();
   const twelve = Array.from({ length: 12 }, (_, i) => i + 1);
-  const result12 = await call("/session-groups", "POST", { pc_ids: twelve, duration_minutes: 60, payment_method: "pay_after_play" });
+  const result12 = await call("/session-groups", "POST", { pc_ids: twelve, duration_minutes: 60, payment_method: "cash" });
   const sessions12 = (await call("/sessions/active")).filter((item) => item.group_id === result12.id);
   assert.equal(sessions12.filter((item) => item.is_complimentary).length, 1);
   assert.equal(result12.complimentary_pc_ids.length, 1);
@@ -203,10 +203,11 @@ test("9+1 complimentary PCs scale by each complete group of ten", async () => {
 
   resetDemoData();
   const twenty = Array.from({ length: 20 }, (_, i) => i + 1);
-  const result20 = await call("/session-groups", "POST", { pc_ids: twenty, duration_minutes: 60, payment_method: "pay_after_play" });
+  const result20 = await call("/session-groups", "POST", { pc_ids: twenty, duration_minutes: 60, payment_method: "cash" });
   const sessions20 = (await call("/sessions/active")).filter((item) => item.group_id === result20.id);
   assert.equal(sessions20.filter((item) => item.is_complimentary).length, 2);
   assert.equal(result20.complimentary_pc_ids.length, 2);
+  assert.equal(sessions20.filter((item) => item.prepaid_amount > 0).length, 18);
 });
 
 test("transferring a session to an empty PC preserves its timer and group", async () => {
