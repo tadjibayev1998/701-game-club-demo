@@ -13,6 +13,9 @@ test("demo seeds 64 PCs and four zones without a server", async () => {
   const [pcs, zones] = await Promise.all([call("/venue/pcs"), call("/venue/zones")]);
   assert.equal(pcs.length, 64);
   assert.deepEqual(zones.map((zone) => zone.monitor_hz), [165, 320, 420, 500]);
+  assert.equal(pcs.find((pc) => pc.pc_number === 41).zone_id, 3);
+  assert.equal(pcs.find((pc) => pc.pc_number === 51).zone_id, 2);
+  assert.equal(pcs.find((pc) => pc.pc_number === 61).zone_id, 4);
 });
 
 test("cashier shift can close and reopen", async () => {
