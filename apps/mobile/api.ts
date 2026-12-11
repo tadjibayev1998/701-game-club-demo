@@ -46,8 +46,8 @@ const demoSeed = () => {
     shift: { id: 1, status: "open", opening_cash: 500000, expected_cash: 185000, expected_card: 240000, actual_cash: null, actual_card: null },
     nextId: { customer: 5, session: 10, product: 5, expense: 4, staff: 4, rate: 17 },
     rates: zones.flatMap((zone) => [
-      { id: zone.id * 10 + 1, zone_id: zone.id, period_code: "day", period_name: "10:00–18:00", hourly_rate: [10000, 18000, 25000, 30000][zone.id - 1], currency: "UZS", is_active: true },
-      { id: zone.id * 10 + 2, zone_id: zone.id, period_code: "night", period_name: "18:00–03:00", hourly_rate: [12000, 20000, 28000, 35000][zone.id - 1], currency: "UZS", is_active: true },
+      { id: zone.id * 10 + 1, zone_id: zone.id, period_code: "day", period_name: "10:00–18:00", hourly_rate: [10000, 15000, 20000, 25000][zone.id - 1], currency: "UZS", is_active: true },
+      { id: zone.id * 10 + 2, zone_id: zone.id, period_code: "night", period_name: "18:00–10:00", hourly_rate: [12000, 17000, 22000, 30000][zone.id - 1], currency: "UZS", is_active: true },
     ]),
     tiers: [
       { id: 1, customer_type: "ordinary", paid_amount: 30000, bonus_amount: 0, is_active: true },
@@ -199,7 +199,7 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     if (!customer) throw new Error("Demo mijoz topilmadi.");
     if (customerMatch[2] === "type") { customer.customer_type = body.customer_type; log("customer.type", "customer", customer.id); return customer as T; }
     const amount = Number(body.paid_amount ?? 0);
-    const tier = [...demoState.tiers].reverse().find((item) => item.customer_type === customer.customer_type && item.paid_amount <= amount);
+    const tier = demoState.tiers.find((item) => item.customer_type === customer.customer_type && item.paid_amount === amount && item.is_active);
     const bonus = tier?.bonus_amount ?? 0; customer.paid_balance += amount; customer.bonus_balance += bonus;
     log("customer.top_up", "customer", customer.id); return { receipt_amount: amount, bonus_granted: bonus } as T;
   }
