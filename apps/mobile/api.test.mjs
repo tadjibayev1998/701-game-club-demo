@@ -213,7 +213,7 @@ test("9+1 complimentary PCs scale by each complete group of ten", async () => {
 test("transferring a session to an empty PC preserves its timer and group", async () => {
   resetDemoData();
   const started = await call("/session-groups", "POST", { pc_ids: [1], duration_minutes: 120, payment_method: "pay_after_play" });
-  const [session] = await call("/sessions/active");
+  const [session] = (await call("/sessions/active")).filter((item) => item.group_id === started.id);
   const startedAt = session.started_at;
   const expiry = session.expires_at;
   const groupId = session.group_id;
@@ -227,7 +227,7 @@ test("transferring a session to an empty PC preserves its timer and group", asyn
   const movedGroup = active.filter((item) => item.group_id === groupId);
   assert.equal(movedGroup.length, 1);
   assert.equal(movedGroup[0].pc_id, 19);
-  await assert.rejects(() => call(`/sessions/${session.id}/transfer`, "POST", { target_pc_id: 2 }), /band|tayyor/);
+  await assert.rejects(() => call(`/sessions/${session.id}/transfer`, "POST", { target_pc_id: 4 }), /band|tayyor/);
 });
 
 test("timed group session sets an expiry for every selected PC", async () => {
