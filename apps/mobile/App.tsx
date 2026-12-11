@@ -225,7 +225,7 @@ export default function App() {
 
   useEffect(() => {
     if (page === "customers") loadCustomers().catch((e) => setError(e.message));
-    if (page === "services") loadProducts().catch((e) => setError(e.message));
+    if (page === "services") { loadProducts().catch((e) => setError(e.message)); loadCustomers().catch((e) => setError(e.message)); }
     if (page === "tariffs" && user?.role === "admin") loadZoneRates().catch((e) => setError(e.message));
     if (page === "team" && user && ["admin", "manager"].includes(user.role)) loadTeam().catch((e) => setError(e.message));
     if (page === "finance") {
@@ -748,6 +748,34 @@ export default function App() {
     } else { void submit(); }
   }
 
+  function sessionBreakdown(session: Session) {
+    const pc = pcs.find((item) => item.id === session.pc_id);
+    const start = new Date(session.started_at).getTime();
+    const end = clockNow;
+    const elapsedMinutes = Math.max(0, Math.ceil((end - start) / 60000));
+    let gameGross = 0;
+    let segmentRate = -1;
+    let segmentMinutes = 0;
+    const flush = () => { if (segmentMinutes > 0 && segmentRate >= 0) gameGross += Math.ceil(segmentMinutes) * segmentRate / 60; };
+    for (let t = start; t < end; t += 60000) {
+      const hour = new Date(t).getHours();
+      const period = hour >= 10 && hour < 18 ? "day" : "night";
+      const rate = zoneRates.find((item) => item.zone_id === pc?.zone_id && item.period_code === period)?.hourly_rate ?? 0;
+      if (rate !== segmentRate) { flush(); segmentMinutes = 0; segmentRate = rate; }
+      segmentMinutes += 1;
+    }
+    flush();
+    const gameAmount = session.is_complimentary ? 0 : Math.max(0, Math.round(gameGross) - Number(session.prepaid_amount ?? 0));
+    const serviceAmount = (session.service_items ?? []).reduce((sum, item) => sum + Number(item.total ?? 0), 0);
+    return { elapsedMinutes, gameAmount, serviceAmount, total: gameAmount + serviceAmount, prepaid: Number(session.prepaid_amount ?? 0) };
+  }
+
+  async function confirmSessionClose() {
+    if (!pendingClose) return;
+    await handleCloseSession(pendingClose.session, pendingClose.group);
+    setPendingClose(null);
+  }
+
   if (!token || !user) {
     return (
       <SafeAreaView style={styles.safe}>
@@ -1049,6 +1077,38 @@ export default function App() {
           </View>)}
         </>}
       </ScrollView>
+      <Modal visible={!!pendingClose} transparent animationType="fade" onRequestClose={() => setPendingClose(null)}>
+        <View style={styles.modalShade}>
+          <View style={styles.modalCard}>
+            <Text style={styles.heading}>{pendingClose?.group ? "Guruh seansini yopish" : "Seansni yopish"}</Text>
+            {pendingClose && (pendingClose.group ? sessions.filter((item) => item.group_id === pendingClose.session.group_id) : [pendingClose.session]).map((item) => {
+              const detail = sessionBreakdown(item);
+              const customer = customers.find((entry) => entry.id === item.customer_id);
+              return <View key={item.id} style={{ marginTop: 10 }}>
+                <Text style={styles.cardTitle}>PC {item.pc_number} {item.is_complimentary ? "· 9+1 bepul" : ""}</Text>
+                <Text style={styles.muted}>Mijoz: {customer?.full_name ?? "Walk-in"} · ID: {item.customer_id ?? "—"}</Text>
+                <Text style={styles.muted}>Yoqilgan: {new Date(item.started_at).toLocaleString()} · Yopilmoqda: {new Date(clockNow).toLocaleString()}</Text>
+                <Text style={styles.muted}>O'ynagan vaqt: {Math.floor(detail.elapsedMinutes / 60)} soat {detail.elapsedMinutes % 60} daqiqa</Text>
+                <Text style={styles.muted}>Oldindan to'langan: {money(detail.prepaid)} · Qo'shimcha o'yin haqi: {money(detail.gameAmount)}</Text>
+                <Text style={styles.muted}>Bar: {(item.service_items ?? []).map((line) => line.name + " ×" + line.quantity + " — " + money(line.total)).join("; ") || "Buyurtma yo'q"}</Text>
+                <Text style={styles.balance}>PC jami: {money(detail.total)}</Text>
+              </View>;
+            })}
+            <View style={styles.rowCard}>
+              <Text style={styles.cardTitle}>To'lov usuli</Text>
+              <View style={styles.buttonRow}>
+                {([["cash", "Naqd"], ["card", "Karta"], ["balance", "Mijoz balansi"]] as const).map(([value, label]) => <Pressable key={value} style={[styles.secondaryButton, closePaymentMethod === value && styles.selectedButton]} onPress={() => setClosePaymentMethod(value)} disabled={value === "balance" && !pendingClose?.session.customer_id}><Text style={styles.buttonText}>{label}</Text></Pressable>)}
+              </View>
+              <Text style={styles.muted}>Jami: {money(pendingClose ? (pendingClose.group ? sessions.filter((item) => item.group_id === pendingClose.session.group_id) : [pendingClose.session]).reduce((sum, item) => sum + sessionBreakdown(item).total, 0) : 0)}</Text>
+              {closePaymentMethod === "balance" && <Text style={styles.muted}>Mijoz bonusi avval, keyin asosiy balansdan yechiladi.</Text>}
+            </View>
+            <View style={styles.buttonRow}>
+              <Pressable style={styles.secondaryButton} onPress={() => setPendingClose(null)} disabled={busy}><Text style={styles.buttonText}>Bekor qilish</Text></Pressable>
+              <Pressable style={styles.primaryButton} onPress={() => void confirmSessionClose()} disabled={busy}><Text style={styles.primaryText}>{busy ? "Yopilmoqda..." : "Tasdiqlash va yopish"}</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1091,4 +1151,6 @@ const styles = StyleSheet.create({
   secondaryButton: { backgroundColor: "#303844", borderColor: "#46515f", borderWidth: 1, paddingVertical: 9, paddingHorizontal: 11, borderRadius: 8, marginTop: 8 },
   buttonText: { color: "#f2f3f5", fontSize: 10, fontWeight: "800" },
   selectedButton: { borderColor: "#e8c82f", backgroundColor: "#38321a" },
+  modalShade: { flex: 1, backgroundColor: "rgba(0,0,0,0.78)", justifyContent: "center", padding: 14 },
+  modalCard: { backgroundColor: "#171c23", borderColor: "#525d6a", borderWidth: 1, borderRadius: 14, padding: 16, maxHeight: "88%" },
 });
