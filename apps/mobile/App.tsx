@@ -971,7 +971,7 @@ export default function App() {
   };
   const toggleMapPc = (pc: PC) => {
     const available = mapPcStatus(pc) === "free" && pc.operational_status === "active";
-    if (!available || busy || !shift) return;
+    if (busy) return;
     setSelectedPcIds((current) => current.includes(pc.id)
       ? current.filter((id) => id !== pc.id)
       : current.length < 64 ? [...current, pc.id] : current);
@@ -984,9 +984,9 @@ export default function App() {
       <Pressable
         key={pc.id}
         accessibilityRole="button"
-        accessibilityState={{ selected, disabled: status !== "free" || !shift }}
+        accessibilityState={{ selected, disabled: busy }}
         onPress={() => toggleMapPc(pc)}
-        disabled={status !== "free" || busy || !shift}
+        disabled={busy}
         style={[
           styles.mapPc,
           compact && styles.mapPcCompact,
@@ -1003,6 +1003,62 @@ export default function App() {
       </Pressable>
     );
   };
+  const stopSelectedMapSessions = () => {
+    const selectedSessions = sessions.filter((session) => selectedPcIds.includes(session.pc_id));
+    if (!selectedSessions.length) { setError("Tanlangan PC’larda faol seans yo‘q."); return; }
+    if (selectedSessions.length === 1) { setPendingClose({ session: selectedSessions[0], group: false }); return; }
+    const groupId = selectedSessions[0].group_id;
+    const sameGroup = selectedSessions.every((session) => session.group_id === groupId);
+    const completeGroup = sameGroup && sessions.filter((session) => session.group_id === groupId).length === selectedSessions.length;
+    if (completeGroup) { setPendingClose({ session: selectedSessions[0], group: true }); return; }
+    setError("Bir nechta seansni yopish uchun bitta guruhdagi barcha faol PC’larni belgilang yoki bittasini tanlang.");
+  };
+  const wakeSelectedMapPcs = async () => {
+    if (!canManagePC) { setError("PC’larni yoqish uchun administrator yoki menejer huquqi kerak."); return; }
+    const targets = pcs.filter((pc) => selectedPcIds.includes(pc.id) && (pc.connection_status !== "online" || pc.operational_status === "locked"));
+    if (!targets.length) { setError("Tanlangan PC’lar orasida yoqish yoki blokdan chiqarish kerak bo‘lgan kompyuter yo‘q."); return; }
+    setBusy(true); setError("");
+    try {
+      for (const pc of targets) {
+        if (pc.connection_status !== "online") {
+          await api("/venue/pcs/" + pc.id + "/wake", token, { method: "POST" }, apiBase);
+        } else {
+          await api("/venue/pcs/" + pc.id + "/commands", token, { method: "POST", body: JSON.stringify({ command_type: "unlock", confirm_active_session: false }) }, apiBase);
+        }
+      }
+      await loadData(token!);
+      setError(targets.length + " ta PC uchun yoqish/ochish buyrug‘i yuborildi.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Tanlangan PC’larni yoqib bo‘lmadi"); }
+    finally { setBusy(false); }
+  };
+  const shutdownSelectedMapPcs = () => {
+    if (!canManagePC) { setError("PC’larni o‘chirish uchun administrator yoki menejer huquqi kerak."); return; }
+    const targets = pcs.filter((pc) => selectedPcIds.includes(pc.id) && !sessions.some((session) => session.pc_id === pc.id));
+    const skipped = pcs.filter((pc) => selectedPcIds.includes(pc.id) && sessions.some((session) => session.pc_id === pc.id)).length;
+    if (!targets.length) { setError("Tanlangan PC’larda faol seans bor. Avval seansni yoping."); return; }
+    const message = targets.length + " ta PC o‘chiriladi." + (skipped ? " Faol seansli " + skipped + " ta PC o‘tkazib yuboriladi." : "") + " Davom etilsinmi?";
+    const submit = async () => {
+      setBusy(true); setError("");
+      try {
+        for (const pc of targets) {
+          await api("/venue/pcs/" + pc.id + "/commands", token, { method: "POST", body: JSON.stringify({ command_type: "shutdown", confirm_active_session: false }) }, apiBase);
+        }
+        await loadData(token!);
+        setError(targets.length + " ta PC uchun o‘chirish buyrug‘i yuborildi." + (skipped ? " " + skipped + " ta faol seansli PC o‘tkazib yuborildi." : ""));
+      } catch (e) { setError(e instanceof Error ? e.message : "Tanlangan PC’larni o‘chirib bo‘lmadi"); }
+      finally { setBusy(false); }
+    };
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && window.confirm(message)) void submit();
+    } else {
+      Alert.alert("Tasdiqlash", message, [
+        { text: "Bekor qilish", style: "cancel" },
+        { text: "O‘chirish", style: "destructive", onPress: () => { void submit(); } },
+      ]);
+    }
+  };
+  const selectedMapPcs = pcs.filter((pc) => selectedPcIds.includes(pc.id));
+  const canStartSelectedMapPcs = selectedMapPcs.length > 0 && selectedMapPcs.every((pc) => mapPcStatus(pc) === "free" && pc.operational_status === "active") && Boolean(shift) && !busy;
   const renderMapZone = (zone: Zone) => {
     const zonePcs = pcs.filter((pc) => pc.zone_id === zone.id).sort((a, b) => a.pc_number - b.pc_number);
     const busyCount = zonePcs.filter((pc) => mapPcStatus(pc) === "busy").length;
@@ -1098,14 +1154,24 @@ export default function App() {
               </View>
             </View>
             <View style={styles.mapActions}>
+              <Pressable style={[styles.mapActionButton, styles.mapStartButton, !canStartSelectedMapPcs && styles.mapStartDisabled]} onPress={() => { setError(""); setSessionStartModalOpen(true); }} disabled={!canStartSelectedMapPcs}>
+                <Text style={styles.mapStartText}>Start</Text>
+              </Pressable>
+              <Pressable style={[styles.mapActionButton, styles.mapStopButton]} onPress={stopSelectedMapSessions} disabled={!selectedPcIds.length || busy}>
+                <Text style={styles.mapActionText}>Stop</Text>
+              </Pressable>
+              <Pressable style={[styles.mapActionButton, styles.mapPowerButton]} onPress={() => void wakeSelectedMapPcs()} disabled={!selectedPcIds.length || busy || !canManagePC}>
+                <Text style={styles.mapActionText}>Yoqish</Text>
+              </Pressable>
+              <Pressable style={[styles.mapActionButton, styles.mapShutdownButton]} onPress={shutdownSelectedMapPcs} disabled={!selectedPcIds.length || busy || !canManagePC}>
+                <Text style={styles.mapActionText}>O‘chirish</Text>
+              </Pressable>
               <Pressable style={styles.mapClearButton} onPress={() => setSelectedPcIds([])} disabled={!selectedPcIds.length || busy}>
                 <Text style={styles.mapClearText}>Tanlovni tozalash</Text>
               </Pressable>
-              <Pressable style={[styles.mapStartButton, (!selectedPcIds.length || !shift || busy) && styles.mapStartDisabled]} onPress={() => { setError(""); setSessionStartModalOpen(true); }} disabled={!selectedPcIds.length || !shift || busy}>
-                <Text style={styles.mapStartText}>Start · {selectedPcIds.length} PC</Text>
-              </Pressable>
             </View>
             {!shift && <Text style={styles.mapFootnote}>Seans boshlash uchun avval kassir smenasini oching.</Text>}
+            {selectedPcIds.length > 0 && !canStartSelectedMapPcs && <Text style={styles.mapFootnote}>Start uchun faqat bo‘sh va online PC’larni belgilang.</Text>}
           </View>
           <Text style={styles.sectionTitle}>Kassir smenasi</Text>
           {!shift ? <View style={styles.rowCard}>
@@ -1679,6 +1745,11 @@ const styles = StyleSheet.create({
   mapPcNumber: { color: "#fff", fontSize: 10, fontWeight: "900", textAlign: "center" },
   mapPcStatus: { color: "#d0d5dc", fontSize: 8, marginTop: 4, textAlign: "center", fontWeight: "700" },
   mapActions: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 12 },
+  mapActionButton: { paddingVertical: 10, paddingHorizontal: 13, borderRadius: 8, borderWidth: 1 },
+  mapActionText: { color: "#f2f3f5", fontSize: 11, fontWeight: "900" },
+  mapStopButton: { backgroundColor: "#2d1b1e", borderColor: "#66383d" },
+  mapPowerButton: { backgroundColor: "#202b24", borderColor: "#3d7455" },
+  mapShutdownButton: { backgroundColor: "#2d1b1e", borderColor: "#66383d" },
   mapClearButton: { backgroundColor: "#20242b", borderColor: "#3b4551", borderWidth: 1, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8 },
   mapClearText: { color: "#d2d8e0", fontSize: 11, fontWeight: "800" },
   mapStartButton: { backgroundColor: "#f5c400", borderColor: "#f5c400", borderWidth: 1, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8 },
