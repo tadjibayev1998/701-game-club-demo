@@ -148,9 +148,17 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
       product.stock_quantity -= line.quantity; total += product.sale_price * line.quantity;
     }
     if (body.payment_method === "balance" && body.customer_id) {
-      const customer = demoState.customers.find((item) => item.id === body.customer_id);
-      if (!customer || customer.paid_balance + customer.bonus_balance < total) throw new Error("Demo mijoz balansida mablag' yetarli emas.");
-      const bonusUsed = Math.min(customer.bonus_balance, total); customer.bonus_balance -= bonusUsed; customer.paid_balance -= total - bonusUsed;
+      const customer = demoState.customers.find((item) => item.id === Number(body.customer_id));
+      if (!customer) throw new Error("Demo mijoz topilmadi.");
+      if (body.balance_source === "paid") {
+        if (customer.paid_balance < total) throw new Error("Mijozning asosiy balansida mablag' yetarli emas.");
+        customer.paid_balance -= total;
+      } else {
+        if (customer.paid_balance + customer.bonus_balance < total) throw new Error("Demo mijoz balansida mablag' yetarli emas.");
+        const bonusUsed = Math.min(customer.bonus_balance, total);
+        customer.bonus_balance -= bonusUsed;
+        customer.paid_balance -= total - bonusUsed;
+      }
     }
     log("service.sale", "sale"); return { total_amount: total, replayed: false } as T;
   }
