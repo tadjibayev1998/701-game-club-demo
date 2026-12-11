@@ -73,16 +73,19 @@ test("customer bonus is spent before paid balance", async () => {
 });
 
 
-test("30k and 50k top-ups receive no bonus; ordinary exact tiers apply", async () => {
+test("ordinary 30k top-up receives 6k bonus and 50k receives 15k", async () => {
   resetDemoData();
   await call("/customers/3/top-ups", "POST", { paid_amount: 30000, payment_method: "cash" });
-  await call("/customers/3/top-ups", "POST", { paid_amount: 50000, payment_method: "cash" });
   let customer = (await call("/customers")).find((item) => item.id === 3);
+  assert.equal(customer.paid_balance, 30000);
+  assert.equal(customer.bonus_balance, 6000);
+  await call("/customers/3/top-ups", "POST", { paid_amount: 50000, payment_method: "cash" });
+  customer = (await call("/customers")).find((item) => item.id === 3);
   assert.equal(customer.paid_balance, 80000);
-  assert.equal(customer.bonus_balance, 0);
+  assert.equal(customer.bonus_balance, 21000);
   await call("/customers/3/top-ups", "POST", { paid_amount: 100000, payment_method: "cash" });
   customer = (await call("/customers")).find((item) => item.id === 3);
-  assert.equal(customer.bonus_balance, 30000);
+  assert.equal(customer.bonus_balance, 51000);
 });
 
 test("VIP 100k top-up receives 40k bonus", async () => {
