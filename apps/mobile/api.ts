@@ -241,7 +241,11 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     if (selectedPcs.some((pc) => !pc || pc.connection_status !== "online" || pc.operational_status !== "active" || demoState.sessions.some((session) => session.pc_id === pc!.id))) {
       throw new Error("Tanlangan PC mavjud emas, band yoki hozir ishlatib bo'lmaydi.");
     }
-    const complimentaryPcId = pcIds.length === 10 ? pcIds[Math.floor(Math.random() * pcIds.length)] : null;
+    const complimentaryPcIds = Array.from({ length: Math.floor(pcIds.length / 10) }, () => 0);
+    const availableForBonus = [...pcIds];
+    complimentaryPcIds.forEach((_, index) => { const selected = Math.floor(Math.random() * availableForBonus.length); complimentaryPcIds[index] = availableForBonus.splice(selected, 1)[0]; });
+    const complimentaryPcId = complimentaryPcIds[0] ?? null;
+    const complimentarySet = new Set(complimentaryPcIds);
     const dayPackage = body.day_package === true;
     if (dayPackage && selectedPcs.some((pc) => pc!.zone_id !== 1)) throw new Error("Kunduzgi paket faqat Main Zone uchun.");
     const startTime = new Date();
@@ -249,7 +253,7 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     if (dayPackage && (tashkentHour < 10 || tashkentHour >= 18)) throw new Error("Kunduzgi paket faqat 10:00–18:00 oralig'ida boshlanadi.");
     const endTime = dayPackage ? new Date(startTime) : new Date(startTime.getTime() + Number(body.duration_minutes ?? 60) * 60000);
     if (dayPackage) endTime.setUTCHours(13, 0, 0, 0);
-    const totalAmount = dayPackage ? (pcIds.length - (complimentaryPcId ? 1 : 0)) * 40000 : pcIds.filter((id) => id !== complimentaryPcId).reduce((sum, pcId) =>
+    const totalAmount = dayPackage ? (pcIds.length - complimentaryPcIds.length) * 40000 : pcIds.filter((id) => !complimentarySet.has(id)).reduce((sum, pcId) =>
       sum + calculateSessionAmount({ pc_id: pcId, started_at: startTime.toISOString(), is_complimentary: false, service_items: [] }, endTime), 0);
     if (body.payment_method === "balance") {
       const customer = demoState.customers.find((item) => item.id === Number(body.customer_id));
@@ -268,13 +272,13 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
         id: demoState.nextId.session++, group_id: groupId, pc_id: pcId, pc_number: pc.pc_number,
         customer_id: body.customer_id ?? null, started_at: startTime.toISOString(),
         expires_at: dayPackage ? endTime.toISOString() : body.payment_method === "pay_after_play" ? null : endTime.toISOString(),
-        is_complimentary: complimentaryPcId === pcId, is_day_package: dayPackage, status: "active",
-        payment_method: body.payment_method ?? "cash", prepaid_amount: body.payment_method === "pay_after_play" || complimentaryPcId === pcId ? 0 : dayPackage ? 40000 : calculateSessionAmount({ pc_id: pcId, started_at: startTime.toISOString(), is_complimentary: false, service_items: [] }, endTime),
+        is_complimentary: complimentarySet.has(pcId), is_day_package: dayPackage, status: "active",
+        payment_method: body.payment_method ?? "cash", prepaid_amount: body.payment_method === "pay_after_play" || complimentarySet.has(pcId) ? 0 : dayPackage ? 40000 : calculateSessionAmount({ pc_id: pcId, started_at: startTime.toISOString(), is_complimentary: false, service_items: [] }, endTime),
         service_items: [],
       });
     });
     log("session_group.start", "session_group", groupId);
-    return { id: groupId, group_size: pcIds.length, complimentary_pc_id: complimentaryPcId, total_amount: totalAmount } as T;
+    return { id: groupId, group_size: pcIds.length, complimentary_pc_id: complimentaryPcId, complimentary_pc_ids: complimentaryPcIds, total_amount: totalAmount } as T;
   }
   if (cleanPath.match(/^\/session-groups\/\d+\/close$/)) {
     const id = Number(cleanPath.split("/")[2]);
@@ -284,6 +288,22 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     settleSessionPayment(paymentMethod, body.customer_id ?? group.find((item) => item.customer_id)?.customer_id, total);
     demoState.sessions = demoState.sessions.filter((item) => item.group_id !== id);
     log("session_group.close", "session_group", id); return { ok: true, total_amount: total } as T;
+  }
+  const transferMatch = cleanPath.match(/^\/sessions\/(\d+)\/transfer$/);
+  if (transferMatch && method === "POST") {
+    const id = Number(transferMatch[1]);
+    const session = demoState.sessions.find((item) => item.id === id);
+    const targetPcId = Number(body.target_pc_id);
+    const targetPc = demoState.pcs.find((item) => item.id === targetPcId);
+    if (!session) throw new Error("Faol seans topilmadi.");
+    if (!targetPc || targetPc.id === session.pc_id || targetPc.connection_status !== "online" || targetPc.operational_status !== "active" || demoState.sessions.some((item) => item.pc_id === targetPcId)) {
+      throw new Error("Tanlangan yangi PC band yoki foydalanishga tayyor emas.");
+    }
+    const previousPcNumber = session.pc_number;
+    session.pc_id = targetPc.id;
+    session.pc_number = targetPc.pc_number;
+    log("session.transfer", "session", id);
+    return { ...session, previous_pc_number: previousPcNumber } as T;
   }
   const sessionMatch = cleanPath.match(/^\/sessions\/(\d+)\/(close|extend)$/);
   if (sessionMatch) {
