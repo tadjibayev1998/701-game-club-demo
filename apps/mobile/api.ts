@@ -108,6 +108,7 @@ function calculateSessionAmount(session: DemoRecord, end: Date): number {
   }
   flush();
   const services = (session.service_items ?? []).reduce((sum: number, item: DemoRecord) => sum + Number(item.total ?? 0), 0);
+  if (session.is_day_package) return 40000 + services;
   return Math.round(total + services);
 }
 function settleSessionPayment(method: string, customerId: number | null | undefined, amount: number) {
@@ -241,10 +242,13 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
       throw new Error("Tanlangan PC mavjud emas, band yoki hozir ishlatib bo'lmaydi.");
     }
     const complimentaryPcId = pcIds.length === 10 ? pcIds[Math.floor(Math.random() * pcIds.length)] : null;
-    const duration = Number(body.duration_minutes ?? 60);
+    const dayPackage = body.day_package === true;
+    if (dayPackage && selectedPcs.some((pc) => pc!.zone_id !== 1)) throw new Error("Kunduzgi paket faqat Main Zone uchun.");
     const startTime = new Date();
-    const endTime = new Date(startTime.getTime() + duration * 60000);
-    const totalAmount = pcIds.filter((id) => id !== complimentaryPcId).reduce((sum, pcId) =>
+    if (dayPackage && (startTime.getHours() < 10 || startTime.getHours() >= 18)) throw new Error("Kunduzgi paket faqat 10:00–18:00 oralig'ida boshlanadi.");
+    const endTime = dayPackage ? new Date(startTime) : new Date(startTime.getTime() + Number(body.duration_minutes ?? 60) * 60000);
+    if (dayPackage) endTime.setHours(18, 0, 0, 0);
+    const totalAmount = dayPackage ? (pcIds.length - (complimentaryPcId ? 1 : 0)) * 40000 : pcIds.filter((id) => id !== complimentaryPcId).reduce((sum, pcId) =>
       sum + calculateSessionAmount({ pc_id: pcId, started_at: startTime.toISOString(), is_complimentary: false, service_items: [] }, endTime), 0);
     if (body.payment_method === "balance") {
       const customer = demoState.customers.find((item) => item.id === Number(body.customer_id));
@@ -262,9 +266,9 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
       if (pc) demoState.sessions.push({
         id: demoState.nextId.session++, group_id: groupId, pc_id: pcId, pc_number: pc.pc_number,
         customer_id: body.customer_id ?? null, started_at: startTime.toISOString(),
-        expires_at: body.payment_method === "pay_after_play" ? null : endTime.toISOString(),
-        is_complimentary: complimentaryPcId === pcId, status: "active",
-        payment_method: body.payment_method ?? "cash", prepaid_amount: body.payment_method === "pay_after_play" || complimentaryPcId === pcId ? 0 : calculateSessionAmount({ pc_id: pcId, started_at: startTime.toISOString(), is_complimentary: false, service_items: [] }, endTime),
+        expires_at: dayPackage ? endTime.toISOString() : body.payment_method === "pay_after_play" ? null : endTime.toISOString(),
+        is_complimentary: complimentaryPcId === pcId, is_day_package: dayPackage, status: "active",
+        payment_method: body.payment_method ?? "cash", prepaid_amount: body.payment_method === "pay_after_play" || complimentaryPcId === pcId ? 0 : dayPackage ? 40000 : calculateSessionAmount({ pc_id: pcId, started_at: startTime.toISOString(), is_complimentary: false, service_items: [] }, endTime),
         service_items: [],
       });
     });
