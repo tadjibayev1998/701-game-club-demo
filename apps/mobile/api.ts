@@ -6,6 +6,7 @@ type DemoState = {
   pcs: DemoRecord[];
   sessions: DemoRecord[];
   customers: DemoRecord[];
+  customerLogins: string[];
   products: DemoRecord[];
   shift: DemoRecord;
   nextId: DemoRecord;
@@ -56,7 +57,7 @@ const demoSeed = (): DemoState => {
     { id: 4, name: "Snickers", category: "sweet", sale_price: 9000, purchase_cost: 6500, stock_quantity: 3, low_stock_threshold: 6, low_stock: true, is_active: true },
   ];
   return {
-    zones, pcs, sessions, customers, products,
+    zones, pcs, sessions, customers, customerLogins: [], products,
     shift: { id: 1, status: "open", opening_cash: 500000, expected_cash: 185000, expected_card: 240000, actual_cash: null, actual_card: null },
     nextId: { customer: 5, session: 10, product: 5, expense: 4, staff: 4, rate: 17 },
     rates: zones.flatMap((zone) => [
@@ -154,8 +155,16 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
   if (cleanPath === "/customers/top-up-tiers") return demoState.tiers as T;
   if (cleanPath === "/customers") {
     if (method === "POST") {
-      const item = { id: demoState.nextId.customer++, full_name: body.full_name, phone: body.phone, customer_type: "ordinary", paid_balance: 0, bonus_balance: 0, is_active: true };
-      demoState.customers.unshift(item); log("customer.create", "customer", item.id); return item as T;
+      const login = String(body.login ?? "").trim();
+      const password = String(body.password ?? "");
+      if (login.length < 4) throw new Error("Login kamida 4 ta belgidan iborat bo'lishi kerak.");
+      if (password.length < 6) throw new Error("Parol kamida 6 ta belgidan iborat bo'lishi kerak.");
+      if (demoState.customerLogins.some((entry) => entry.toLowerCase() === login.toLowerCase())) throw new Error("Bu login band. Boshqa login tanlang.");
+      const item = { id: demoState.nextId.customer++, full_name: String(body.full_name ?? "").trim(), phone: String(body.phone ?? "").trim(), customer_type: "ordinary", paid_balance: 0, bonus_balance: 0, is_active: true };
+      demoState.customers.unshift(item);
+      demoState.customerLogins.push(login);
+      log("customer.create", "customer", item.id);
+      return { customer: item, credentials: { login, password } } as T;
     }
     return demoState.customers as T;
   }

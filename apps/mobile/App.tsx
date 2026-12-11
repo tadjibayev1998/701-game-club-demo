@@ -116,6 +116,10 @@ export default function App() {
   const [discrepancyReason, setDiscrepancyReason] = useState("");
   const [newCustomerName, setNewCustomerName] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
+  const [newCustomerLogin, setNewCustomerLogin] = useState("");
+  const [newCustomerPassword, setNewCustomerPassword] = useState("");
+  const [showNewCustomerPassword, setShowNewCustomerPassword] = useState(false);
+  const [createdCustomerCredentials, setCreatedCustomerCredentials] = useState<{ login: string; password: string } | null>(null);
   const [topUpAmount, setTopUpAmount] = useState("30000");
   const [topUpMethod, setTopUpMethod] = useState<"cash" | "card">("cash");
   const [sessionDuration, setSessionDuration] = useState("1");
@@ -717,10 +721,18 @@ export default function App() {
   }
 
   async function handleCreateCustomer() {
+    const login = newCustomerLogin.trim();
+    const customerPassword = newCustomerPassword;
+    if (login.length < 4) { setError("Login kamida 4 ta belgidan iborat bo'lishi kerak."); return; }
+    if (customerPassword.length < 6) { setError("Parol kamida 6 ta belgidan iborat bo'lishi kerak."); return; }
     setBusy(true); setError("");
     try {
-      await api<Customer>("/customers", token, { method: "POST", body: JSON.stringify({ full_name: newCustomerName.trim(), phone: newCustomerPhone.trim() }) }, apiBase);
-      setNewCustomerName(""); setNewCustomerPhone("");
+      const result = await api<{ customer: Customer; credentials: { login: string; password: string } }>("/customers", token, {
+        method: "POST",
+        body: JSON.stringify({ full_name: newCustomerName.trim(), phone: newCustomerPhone.trim(), login, password: customerPassword }),
+      }, apiBase);
+      setNewCustomerName(""); setNewCustomerPhone(""); setNewCustomerLogin(""); setNewCustomerPassword("");
+      setCreatedCustomerCredentials(result.credentials);
       await loadCustomers();
     } catch (e) { setError(e instanceof Error ? e.message : "Mijoz yaratilmadi"); }
     finally { setBusy(false); }
@@ -925,10 +937,14 @@ export default function App() {
         {page === "customers" && <>
           <Text style={styles.heading}>Mijozlar</Text>
           <View style={styles.rowCard}>
-            <Text style={styles.cardTitle}>Yangi mijoz</Text>
-            <TextInput style={styles.input} value={newCustomerName} onChangeText={setNewCustomerName} placeholder="Ism familiya" placeholderTextColor="#737d8c" />
-            <TextInput style={styles.input} value={newCustomerPhone} onChangeText={setNewCustomerPhone} placeholder="Telefon raqam" placeholderTextColor="#737d8c" keyboardType="phone-pad" />
-            <Pressable style={styles.primaryButton} onPress={handleCreateCustomer} disabled={busy || newCustomerName.trim().length < 2 || newCustomerPhone.trim().length < 7}><Text style={styles.primaryText}>Mijozni saqlash</Text></Pressable>
+            <Text style={styles.cardTitle}>Yangi mijoz hisobini ochish</Text>
+            <Text style={styles.muted}>Login va parol majburiy. Ism va telefon raqami ixtiyoriy.</Text>
+            <TextInput style={styles.input} value={newCustomerLogin} onChangeText={setNewCustomerLogin} placeholder="Mijoz logini *" placeholderTextColor="#737d8c" autoCapitalize="none" autoCorrect={false} />
+            <TextInput style={styles.input} value={newCustomerPassword} onChangeText={setNewCustomerPassword} placeholder="Mijoz paroli * (kamida 6 belgi)" placeholderTextColor="#737d8c" secureTextEntry={!showNewCustomerPassword} autoCapitalize="none" />
+            <Pressable onPress={() => setShowNewCustomerPassword((value) => !value)} style={{ alignSelf: "flex-end", paddingVertical: 5 }}><Text style={styles.link}>{showNewCustomerPassword ? "Parolni yashirish" : "Parolni ko'rsatish"}</Text></Pressable>
+            <TextInput style={styles.input} value={newCustomerName} onChangeText={setNewCustomerName} placeholder="Ism familiya (ixtiyoriy)" placeholderTextColor="#737d8c" />
+            <TextInput style={styles.input} value={newCustomerPhone} onChangeText={setNewCustomerPhone} placeholder="Telefon raqam (ixtiyoriy)" placeholderTextColor="#737d8c" keyboardType="phone-pad" />
+            <Pressable style={styles.primaryButton} onPress={handleCreateCustomer} disabled={busy || newCustomerLogin.trim().length < 4 || newCustomerPassword.length < 6}><Text style={styles.primaryText}>{busy ? "Saqlanmoqda..." : "Hisob ochish"}</Text></Pressable>
           </View>
           <TextInput style={styles.input} value={search} onChangeText={setSearch} placeholder="Ism yoki telefon" placeholderTextColor="#737d8c" />
           {filteredCustomers.map((customer) => <View key={customer.id} style={styles.rowCard}>
@@ -1150,6 +1166,17 @@ export default function App() {
           </View>
         </View>
       </Modal>
+      <Modal visible={!!createdCustomerCredentials} transparent animationType="fade" onRequestClose={() => setCreatedCustomerCredentials(null)}>
+        <View style={styles.modalShade}>
+          <View style={styles.modalCard}>
+            <Text style={styles.heading}>Mijoz hisobi ochildi</Text>
+            <Text style={styles.muted}>Login va parolni mijozga bering. Bu oynani yopgandan keyin parol qayta ko'rsatilmaydi.</Text>
+            <View style={styles.credentialBox}><Text style={styles.credentialLabel}>LOGIN</Text><Text selectable style={styles.credentialValue}>{createdCustomerCredentials?.login}</Text></View>
+            <View style={styles.credentialBox}><Text style={styles.credentialLabel}>PAROL</Text><Text selectable style={styles.credentialValue}>{createdCustomerCredentials?.password}</Text></View>
+            <Pressable style={styles.primaryButton} onPress={() => setCreatedCustomerCredentials(null)}><Text style={styles.primaryText}>Tushunarli</Text></Pressable>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={!!pendingClose} transparent animationType="fade" onRequestClose={() => setPendingClose(null)}>
         <View style={styles.modalShade}>
           <View style={[styles.modalCard, { maxHeight: "94%" }]}>
@@ -1220,6 +1247,9 @@ const styles = StyleSheet.create({
   grandTotalHighlight: { backgroundColor: "#332914", borderColor: "#d5a52d", borderWidth: 1, borderRadius: 10, padding: 13, marginTop: 12 },
   grandTotalLabel: { color: "#f2cf69", fontSize: 11, fontWeight: "900", letterSpacing: 1 },
   grandTotalValue: { color: "#fff0bd", fontSize: 25, fontWeight: "900", marginTop: 5 },
+  credentialBox: { backgroundColor: "#202832", borderColor: "#d5a52d", borderWidth: 1, borderRadius: 10, padding: 13, marginTop: 10 },
+  credentialLabel: { color: "#e8c82f", fontSize: 10, fontWeight: "900", letterSpacing: 1 },
+  credentialValue: { color: "#ffffff", fontSize: 20, fontWeight: "900", marginTop: 5 },
   input: { backgroundColor: "#1c222b", borderColor: "#343c48", borderWidth: 1, color: "#f4f4f1", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, marginTop: 12, fontSize: 14 },
   primaryButton: { backgroundColor: "#e8c82f", padding: 14, borderRadius: 10, alignItems: "center", marginTop: 18 },
   primaryText: { color: "#151515", fontWeight: "900", fontSize: 14 },
