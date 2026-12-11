@@ -726,10 +726,15 @@ export default function App() {
       finally { setBusy(false); }
     };
     if (destructive) {
-      Alert.alert("Tasdiqlash", `PC ${pc.pc_number} ${command === "restart" ? "qayta ishga tushiriladi" : "o'chiriladi"}. Davom etilsinmi?`, [
-        { text: "Bekor qilish", style: "cancel" },
-        { text: "Tasdiqlash", style: "destructive", onPress: () => { void submit(); } },
-      ]);
+      const message = "PC " + pc.pc_number + (command === "restart" ? " qayta ishga tushiriladi." : " o'chiriladi.") + " Davom etilsinmi?";
+      if (Platform.OS === "web") {
+        if (typeof window !== "undefined" && window.confirm(message)) void submit();
+      } else {
+        Alert.alert("Tasdiqlash", message, [
+          { text: "Bekor qilish", style: "cancel" },
+          { text: "Tasdiqlash", style: "destructive", onPress: () => { void submit(); } },
+        ]);
+      }
     } else { void submit(); }
   }
 
