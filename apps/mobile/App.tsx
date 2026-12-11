@@ -1238,46 +1238,54 @@ export default function App() {
       </Modal>
       <Modal visible={sessionStartModalOpen} transparent animationType="fade" onRequestClose={() => setSessionStartModalOpen(false)}>
         <View style={styles.modalShade}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, styles.sessionStartModalCard]}>
             <Text style={styles.heading}>Seansni boshlash</Text>
             <Text style={styles.muted}>{selectedPcIds.length} ta tanlangan PC uchun seans rejimini tanlang.</Text>
-            <Pressable style={[styles.rowCard, sessionStartMode === "pay_after_play" && styles.selectedButton]} onPress={() => setSessionStartMode("pay_after_play")}>
-              <Text style={styles.cardTitle}>Pay After Play</Text>
-              <Text style={styles.muted}>Vaqt cheklanmaydi. Seans boshlanishi bilan vaqt va summa hisoblanadi. Mijoz chiqayotganda to'laydi.</Text>
-            </Pressable>
-            <Pressable style={[styles.rowCard, sessionStartMode === "timed" && styles.selectedButton]} onPress={() => setSessionStartMode("timed")}>
-              <Text style={styles.cardTitle}>Necha soat o'ynaydi</Text>
-              <Text style={styles.muted}>O'ynash muddatini soatlarda belgilang.</Text>
-            </Pressable>
-            <View style={styles.rowCard}>
-              <Text style={styles.cardTitle}>Yoqiladigan PC lar ({selectedPcIds.length} ta)</Text>
-              {selectedPcIds
-                .map((id) => pcs.find((pc) => pc.id === id))
-                .filter((pc): pc is PC => Boolean(pc))
-                .sort((a, b) => a.pc_number - b.pc_number)
-                .map((pc) => {
-                  const zone = pc.zone_id ? zoneById.get(pc.zone_id) : null;
-                  return <View key={pc.id} style={[styles.rowBetween, { paddingVertical: 5 }]}>
-                    <Text style={styles.buttonText}>PC {String(pc.pc_number).padStart(2, "0")}</Text>
-                    <Text style={styles.muted}>{zone?.name ?? "Zona"}</Text>
-                  </View>;
-                })}
-              {sessionStartMode === "timed" && <Text style={styles.muted}>Tanlangan muddat: {sessionDuration || "0"} soat.</Text>}
-            </View>
-            {sessionStartMode === "timed" && <>
-              <Text style={styles.muted}>Seans davomiyligi (soat, 0.25–12)</Text>
-              <TextInput style={styles.input} value={sessionDuration} onChangeText={setSessionDuration} keyboardType="decimal-pad" placeholder="Masalan: 2" placeholderTextColor="#737d8c" />
-              <Text style={styles.cardTitle}>Oldindan to'lov usuli</Text>
-              <View style={styles.buttonRow}>
-                {([["cash", "Naqd"], ["card", "Karta"], ["balance", "Mijoz balansi"]] as const).map(([value, label]) => <Pressable key={value} style={[styles.secondaryButton, sessionStartPaymentMethod === value && styles.selectedButton]} onPress={() => setSessionStartPaymentMethod(value)}><Text style={styles.buttonText}>{label}</Text></Pressable>)}
+            <ScrollView
+              style={styles.sessionStartScroll}
+              contentContainerStyle={{ paddingBottom: 10 }}
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator
+            >
+              <Pressable style={[styles.rowCard, sessionStartMode === "pay_after_play" && styles.selectedButton]} onPress={() => setSessionStartMode("pay_after_play")}>
+                <Text style={styles.cardTitle}>Pay After Play</Text>
+                <Text style={styles.muted}>Vaqt cheklanmaydi. Seans boshlanishi bilan vaqt va summa hisoblanadi. Mijoz chiqayotganda to'laydi.</Text>
+              </Pressable>
+              <Pressable style={[styles.rowCard, sessionStartMode === "timed" && styles.selectedButton]} onPress={() => setSessionStartMode("timed")}>
+                <Text style={styles.cardTitle}>Necha soat o'ynaydi</Text>
+                <Text style={styles.muted}>O'ynash muddatini soatlarda belgilang.</Text>
+              </Pressable>
+              <View style={styles.rowCard}>
+                <Text style={styles.cardTitle}>Yoqiladigan PC lar ({selectedPcIds.length} ta)</Text>
+                {selectedPcIds
+                  .map((id) => pcs.find((pc) => pc.id === id))
+                  .filter((pc): pc is PC => Boolean(pc))
+                  .sort((a, b) => a.pc_number - b.pc_number)
+                  .map((pc) => {
+                    const zone = pc.zone_id ? zoneById.get(pc.zone_id) : null;
+                    return <View key={pc.id} style={[styles.rowBetween, { paddingVertical: 5 }]}>
+                      <Text style={styles.buttonText}>PC {String(pc.pc_number).padStart(2, "0")}</Text>
+                      <Text style={styles.muted}>{zone?.name ?? "Zona"}</Text>
+                    </View>;
+                  })}
+                {sessionStartMode === "timed" && <Text style={styles.muted}>Tanlangan muddat: {sessionDuration || "0"} soat.</Text>}
               </View>
-              <Text style={styles.muted}>Mijoz ID (ixtiyoriy; balansdan to'lovda majburiy)</Text>
-              <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
-            </>}
-            {sessionStartMode === "pay_after_play" && <>
-              <Text style={styles.muted}>Mijoz ID (ixtiyoriy)</Text>
-              <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
-            </>}
+              {sessionStartMode === "timed" && <>
+                <Text style={styles.muted}>Seans davomiyligi (soat, 0.25–12)</Text>
+                <TextInput style={styles.input} value={sessionDuration} onChangeText={setSessionDuration} keyboardType="decimal-pad" placeholder="Masalan: 2" placeholderTextColor="#737d8c" />
+                <Text style={styles.cardTitle}>Oldindan to'lov usuli</Text>
+                <View style={styles.buttonRow}>
+                  {([["cash", "Naqd"], ["card", "Karta"], ["balance", "Mijoz balansi"]] as const).map(([value, label]) => <Pressable key={value} style={[styles.secondaryButton, sessionStartPaymentMethod === value && styles.selectedButton]} onPress={() => setSessionStartPaymentMethod(value)}><Text style={styles.buttonText}>{label}</Text></Pressable>)}
+                </View>
+                <Text style={styles.muted}>Mijoz ID (ixtiyoriy; balansdan to'lovda majburiy)</Text>
+                <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
+              </>}
+              {sessionStartMode === "pay_after_play" && <>
+                <Text style={styles.muted}>Mijoz ID (ixtiyoriy)</Text>
+                <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
+              </>}
+            </ScrollView>
             <View style={styles.buttonRow}>
               <Pressable style={styles.secondaryButton} onPress={() => setSessionStartModalOpen(false)} disabled={busy}><Text style={styles.buttonText}>Bekor qilish</Text></Pressable>
               <Pressable style={styles.primaryButton} onPress={() => void handleStartGroup(sessionStartMode)} disabled={busy || selectedPcIds.length < 1}><Text style={styles.primaryText}>{busy ? "Boshlanmoqda..." : "Seansni boshlash"}</Text></Pressable>
@@ -1404,4 +1412,6 @@ const styles = StyleSheet.create({
   selectedButton: { borderColor: "#e8c82f", backgroundColor: "#38321a" },
   modalShade: { flex: 1, backgroundColor: "rgba(0,0,0,0.78)", justifyContent: "center", padding: 14 },
   modalCard: { backgroundColor: "#171c23", borderColor: "#525d6a", borderWidth: 1, borderRadius: 14, padding: 16, maxHeight: "88%" },
+  sessionStartModalCard: { maxHeight: "88%" },
+  sessionStartScroll: { maxHeight: "62%", flexGrow: 0, flexShrink: 1 },
 });
