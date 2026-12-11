@@ -102,7 +102,8 @@ function calculateSessionAmount(session: DemoRecord, end: Date): number {
     const date = new Date(t);
     const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tashkent", hour: "2-digit", hourCycle: "h23" }).format(date));
     const period = hour >= 10 && hour < 18 ? "day" : "night";
-    const rate = demoState.rates.find((item) => item.zone_id === demoState.pcs.find((pc) => pc.id === session.pc_id)?.zone_id && item.period_code === period)?.hourly_rate ?? 0;
+    const billingZoneId = session.billing_zone_id ?? demoState.pcs.find((pc) => pc.id === session.pc_id)?.zone_id;
+    const rate = demoState.rates.find((item) => item.zone_id === billingZoneId && item.period_code === period)?.hourly_rate ?? 0;
     if (rate !== segmentRate) { flush(); segmentMinutes = 0; segmentRate = rate; }
     segmentMinutes += 1;
   }
@@ -300,6 +301,7 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
       throw new Error("Tanlangan yangi PC band yoki foydalanishga tayyor emas.");
     }
     const previousPcNumber = session.pc_number;
+    session.billing_zone_id = session.billing_zone_id ?? demoState.pcs.find((item) => item.id === session.pc_id)?.zone_id ?? null;
     session.pc_id = targetPc.id;
     session.pc_number = targetPc.pc_number;
     log("session.transfer", "session", id);
