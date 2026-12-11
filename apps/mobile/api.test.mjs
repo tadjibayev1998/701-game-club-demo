@@ -194,7 +194,7 @@ test("session group accepts more than ten PCs and supports pay-after-play", asyn
 
 test("9+1 complimentary PCs scale by each complete group of ten", async () => {
   resetDemoData();
-  const twelve = Array.from({ length: 12 }, (_, i) => i + 1);
+  const twelve = [1, 3, 5, 7, 9, 11, 13, 15, 19, 20, 21, 22];
   const result12 = await call("/session-groups", "POST", { pc_ids: twelve, duration_minutes: 60, payment_method: "cash" });
   const sessions12 = (await call("/sessions/active")).filter((item) => item.group_id === result12.id);
   assert.equal(sessions12.filter((item) => item.is_complimentary).length, 1);
@@ -202,7 +202,7 @@ test("9+1 complimentary PCs scale by each complete group of ten", async () => {
   assert.equal(result12.total_amount, sessions12.filter((item) => !item.is_complimentary).reduce((sum, item) => sum + item.prepaid_amount, 0));
 
   resetDemoData();
-  const twenty = Array.from({ length: 20 }, (_, i) => i + 1);
+  const twenty = [1, 3, 5, 7, 9, 11, 13, 15, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31];
   const result20 = await call("/session-groups", "POST", { pc_ids: twenty, duration_minutes: 60, payment_method: "cash" });
   const sessions20 = (await call("/sessions/active")).filter((item) => item.group_id === result20.id);
   assert.equal(sessions20.filter((item) => item.is_complimentary).length, 2);
@@ -217,16 +217,17 @@ test("transferring a session to an empty PC preserves its timer and group", asyn
   const startedAt = session.started_at;
   const expiry = session.expires_at;
   const groupId = session.group_id;
-  const moved = await call(`/sessions/${session.id}/transfer`, "POST", { target_pc_id: 2 });
-  assert.equal(moved.pc_id, 2);
-  assert.equal(moved.pc_number, 2);
+  const moved = await call(`/sessions/${session.id}/transfer`, "POST", { target_pc_id: 19 });
+  assert.equal(moved.pc_id, 19);
+  assert.equal(moved.pc_number, 19);
   assert.equal(moved.started_at, startedAt);
   assert.equal(moved.expires_at, expiry);
   assert.equal(moved.group_id, groupId);
   const active = await call("/sessions/active");
-  assert.equal(active.length, 1);
-  assert.equal(active[0].pc_id, 2);
-  await assert.rejects(() => call(`/sessions/${session.id}/transfer`, "POST", { target_pc_id: 3 }), /band|tayyor/);
+  const movedGroup = active.filter((item) => item.group_id === groupId);
+  assert.equal(movedGroup.length, 1);
+  assert.equal(movedGroup[0].pc_id, 19);
+  await assert.rejects(() => call(`/sessions/${session.id}/transfer`, "POST", { target_pc_id: 2 }), /band|tayyor/);
 });
 
 test("timed group session sets an expiry for every selected PC", async () => {
