@@ -246,6 +246,10 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     const amount = Number(body.paid_amount ?? 0);
     const tier = demoState.tiers.find((item) => item.customer_type === customer.customer_type && item.paid_amount === amount && item.is_active);
     const bonus = tier?.bonus_amount ?? 0; customer.paid_balance += amount; customer.bonus_balance += bonus;
+    if (demoState.shift) {
+      const key = body.payment_method === "card" ? "expected_card" : "expected_cash";
+      demoState.shift[key] = Number(demoState.shift[key] ?? 0) + amount;
+    }
     log("customer.top_up", "customer", customer.id); return { receipt_amount: amount, bonus_granted: bonus } as T;
   }
   const pcWake = cleanPath.match(/^\/venue\/pcs\/(\d+)\/wake$/);
