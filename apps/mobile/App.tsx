@@ -663,7 +663,22 @@ export default function App() {
       setSessionStartModalOpen(false);
       setSessionStartMode("pay_after_play");
       await loadData(token!);
-    } catch (e) { setError(e instanceof Error ? e.message : "Seans boshlanmadi"); }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Seans boshlanmadi";
+      const normalized = message.toLowerCase();
+      if (["band", "occupied", "busy", "faol seans", "active session", "already in use", "already active", "kompyuter band"].some((part) => normalized.includes(part))) {
+        if (pcWarningTimeout.current) clearTimeout(pcWarningTimeout.current);
+        const warningMessage = "Bu kompyuter band. Boshqa kompyuter tanlang.";
+        setError("");
+        setPcWarning({ title: "KOMPYUTER BAND", message: warningMessage });
+        pcWarningTimeout.current = setTimeout(() => {
+          setPcWarning((current) => current?.message === warningMessage ? null : current);
+          pcWarningTimeout.current = null;
+        }, 2000);
+      } else {
+        setError(message);
+      }
+    }
     finally { setBusy(false); }
   }
 
