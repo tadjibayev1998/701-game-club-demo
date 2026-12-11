@@ -64,7 +64,7 @@ const demoSeed = () => {
       { id: 2, username: "manager", full_name: "Sardor Manager", role: "manager", is_active: true, created_at: new Date(now - 6048000000).toISOString() },
       { id: 3, username: "cashier", full_name: "Dilshod Kassir", role: "cashier", is_active: true, created_at: new Date(now - 2592000000).toISOString() },
     ],
-    audit: [],
+    audit: [] as DemoRecord[],
   };
 };
 
