@@ -897,7 +897,7 @@ export default function App() {
         </View>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabContent}>
-        {(["overview", "pcs", "reservations", "customers", "services", "tariffs", "team", "finance"] as Page[]).filter((key) => (key !== "finance" || canManagePC) && (key !== "tariffs" || user.role === "admin") && (key !== "team" || canManagePC)).map((key) => (
+        {(["overview", "pcs", "reservations", "customers", "services", "tariffs", "team", "finance"] as Page[]).filter((key) => (key !== "finance" || canManagePC) && (key !== "tariffs" || user.role === "admin") && (key !== "team" || canManagePC) && (key !== "reservations" || (canManagePC && token === "701-DEMO"))).map((key) => (
           <Pressable key={key} onPress={() => setPage(key)} accessibilityRole="button" accessibilityState={{ selected: page === key }} style={[styles.tab, page === key && styles.tabActive]}>
             <Text numberOfLines={1} style={[styles.tabText, page === key && styles.tabTextActive]}>{({ overview: "Bosh sahifa", pcs: "Kompyuterlar", reservations: "Bronlar", customers: "Mijozlar", services: "Savdo", tariffs: "Tariflar", team: "Jamoa", finance: "Hisobot" })[key]}</Text>
           </Pressable>
