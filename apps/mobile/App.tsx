@@ -1131,8 +1131,10 @@ export default function App() {
       </Modal>
       <Modal visible={!!pendingClose} transparent animationType="fade" onRequestClose={() => setPendingClose(null)}>
         <View style={styles.modalShade}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, { maxHeight: "94%" }]}>
             <Text style={styles.heading}>{pendingClose?.group ? "Guruh seansini yopish" : "Seansni yopish"}</Text>
+            <Text style={styles.muted}>{pendingClose?.group ? "Barcha PC ma'lumotlarini pastga aylantirib tekshiring." : "Seans ma'lumotlarini tekshiring."}</Text>
+            <ScrollView style={{ maxHeight: "62%", flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 10 }} nestedScrollEnabled>
             {pendingClose && (pendingClose.group ? sessions.filter((item) => item.group_id === pendingClose.session.group_id) : [pendingClose.session]).map((item) => {
               const detail = sessionBreakdown(item);
               const customer = customers.find((entry) => entry.id === item.customer_id);
@@ -1146,6 +1148,7 @@ export default function App() {
                 <Text style={styles.balance}>PC jami: {money(detail.total)}</Text>
               </View>;
             })}
+            </ScrollView>
             <View style={styles.rowCard}>
               <Text style={styles.cardTitle}>To'lov usuli</Text>
               <View style={styles.buttonRow}>
