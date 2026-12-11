@@ -91,11 +91,17 @@ test("ordinary 30k top-up receives 6k bonus and 50k receives 15k", async () => {
   assert.equal(customer.bonus_balance, 51000);
 });
 
-test("VIP 100k top-up receives 40k bonus", async () => {
+test("VIP 50k, 100k and 200k top-ups use approved bonuses", async () => {
   resetDemoData();
+  await call("/customers/1/top-ups", "POST", { paid_amount: 50000, payment_method: "card" });
+  let customer = (await call("/customers")).find((item) => item.id === 1);
+  assert.equal(customer.bonus_balance, 65000);
   await call("/customers/1/top-ups", "POST", { paid_amount: 100000, payment_method: "card" });
-  const customer = (await call("/customers")).find((item) => item.id === 1);
-  assert.equal(customer.bonus_balance, 85000);
+  customer = (await call("/customers")).find((item) => item.id === 1);
+  assert.equal(customer.bonus_balance, 105000);
+  await call("/customers/1/top-ups", "POST", { paid_amount: 200000, payment_method: "card" });
+  customer = (await call("/customers")).find((item) => item.id === 1);
+  assert.equal(customer.bonus_balance, 205000);
 });
 
 test("paid-only service sale does not spend bonus", async () => {
