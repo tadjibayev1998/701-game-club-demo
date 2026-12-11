@@ -157,10 +157,10 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     if (method === "POST") {
       const login = String(body.login ?? "").trim();
       const password = String(body.password ?? "");
-      if (login.length < 4) throw new Error("Login kamida 4 ta belgidan iborat bo'lishi kerak.");
-      if (password.length < 6) throw new Error("Parol kamida 6 ta belgidan iborat bo'lishi kerak.");
+      if (!login) throw new Error("Loginni kiriting.");
+      if (!password) throw new Error("Parolni kiriting.");
       if (demoState.customerLogins.some((entry) => entry.toLowerCase() === login.toLowerCase())) throw new Error("Bu login band. Boshqa login tanlang.");
-      const item = { id: demoState.nextId.customer++, full_name: String(body.full_name ?? "").trim(), phone: String(body.phone ?? "").trim(), customer_type: "ordinary", paid_balance: 0, bonus_balance: 0, is_active: true };
+      const item = { id: demoState.nextId.customer++, username: login, password, full_name: String(body.full_name ?? "").trim(), phone: String(body.phone ?? "").trim(), customer_type: "ordinary", paid_balance: 0, bonus_balance: 0, is_active: true };
       demoState.customers.unshift(item);
       demoState.customerLogins.push(login);
       log("customer.create", "customer", item.id);
