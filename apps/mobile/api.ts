@@ -5,6 +5,7 @@ type DemoState = {
   zones: DemoRecord[];
   pcs: DemoRecord[];
   sessions: DemoRecord[];
+  reservations: DemoRecord[];
   customers: DemoRecord[];
   customerLogins: string[];
   products: DemoRecord[];
@@ -35,10 +36,10 @@ const demoSeed = (): DemoState => {
     };
   });
   const customers = [
-    { id: 1, full_name: "Azizbek Karimov", phone: "+998901112233", customer_type: "vip", paid_balance: 250000, bonus_balance: 45000, is_active: true },
-    { id: 2, full_name: "Javohir Sobirov", phone: "+998935556677", customer_type: "ordinary", paid_balance: 85000, bonus_balance: 10000, is_active: true },
-    { id: 3, full_name: "Sardor Aliyev", phone: "+998977778899", customer_type: "ordinary", paid_balance: 0, bonus_balance: 0, is_active: true },
-    { id: 4, full_name: "Bekzod Xasanov", phone: "+998909998877", customer_type: "vip", paid_balance: 510000, bonus_balance: 60000, is_active: true },
+    { id: 1, username: "aziz", password: "1", full_name: "Azizbek Karimov", phone: "+998901112233", customer_type: "vip", paid_balance: 250000, bonus_balance: 45000, is_active: true },
+    { id: 2, username: "javohir", password: "2", full_name: "Javohir Sobirov", phone: "+998935556677", customer_type: "ordinary", paid_balance: 85000, bonus_balance: 10000, is_active: true },
+    { id: 3, username: "sardor", password: "3", full_name: "Sardor Aliyev", phone: "+998977778899", customer_type: "ordinary", paid_balance: 0, bonus_balance: 0, is_active: true },
+    { id: 4, username: "bekzod", password: "4", full_name: "Bekzod Xasanov", phone: "+998909998877", customer_type: "vip", paid_balance: 510000, bonus_balance: 60000, is_active: true },
   ];
   const sessions = Array.from({ length: 9 }, (_, index) => {
     const pc = pcs[index * 2 + 1];
@@ -57,9 +58,9 @@ const demoSeed = (): DemoState => {
     { id: 4, name: "Snickers", category: "sweet", sale_price: 9000, purchase_cost: 6500, stock_quantity: 3, low_stock_threshold: 6, low_stock: true, is_active: true },
   ];
   return {
-    zones, pcs, sessions, customers, customerLogins: [], products,
+    zones, pcs, sessions, reservations: [], customers, customerLogins: customers.map((customer) => customer.username), products,
     shift: { id: 1, status: "open", opening_cash: 500000, expected_cash: 185000, expected_card: 240000, actual_cash: null, actual_card: null },
-    nextId: { customer: 5, session: 10, product: 5, expense: 4, staff: 4, rate: 17 },
+    nextId: { customer: 5, session: 10, reservation: 1, product: 5, expense: 4, staff: 4, rate: 17 },
     rates: zones.flatMap((zone) => [
       { id: zone.id * 10 + 1, zone_id: zone.id, period_code: "day", period_name: "10:00–18:00", hourly_rate: [10000, 15000, 20000, 25000][zone.id - 1], currency: "UZS", is_active: true },
       { id: zone.id * 10 + 2, zone_id: zone.id, period_code: "night", period_name: "18:00–10:00", hourly_rate: [12000, 17000, 22000, 30000][zone.id - 1], currency: "UZS", is_active: true },
@@ -153,6 +154,40 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
   if (cleanPath === "/sessions/active") return demoState.sessions as T;
   if (cleanPath === "/cashier-shifts/current") return (demoState.shift?.status === "open" ? demoState.shift : null) as T;
   if (cleanPath === "/customers/top-up-tiers") return demoState.tiers as T;
+  if (cleanPath === "/reservations") {
+    if (method === "POST") {
+      const pcId = Number(body.pc_id);
+      const customerId = Number(body.customer_id);
+      const startAt = new Date(String(body.start_at ?? ""));
+      const pc = demoState.pcs.find((item) => item.id === pcId);
+      const customer = demoState.customers.find((item) => item.id === customerId && item.is_active);
+      if (!pc) throw new Error("PC raqami topilmadi.");
+      if (!customer) throw new Error("Mavjud mijoz hisobini tanlang.");
+      if (Number.isNaN(startAt.getTime()) || startAt.getTime() <= Date.now()) throw new Error("Bron vaqti kelajakdagi sana va vaqt bo'lishi kerak.");
+      if (pc.connection_status !== "online" || pc.operational_status !== "active") throw new Error("Bu PC hozir foydalanishga tayyor emas.");
+      if (demoState.sessions.some((session) => session.pc_id === pcId)) throw new Error("Faol seansdagi PC ni bron qilib bo'lmaydi.");
+      if (demoState.reservations.some((reservation) => reservation.pc_id === pcId && reservation.status === "reserved")) throw new Error("Bu PC uchun faol bron mavjud.");
+      const item = {
+        id: demoState.nextId.reservation++, pc_id: pc.id, pc_number: pc.pc_number,
+        customer_id: customer.id, customer_name: customer.full_name || customer.username,
+        customer_login: customer.username ?? "", start_at: startAt.toISOString(),
+        status: "reserved", created_at: now,
+      };
+      demoState.reservations.unshift(item);
+      log("reservation.create", "reservation", item.id);
+      return item as T;
+    }
+    return demoState.reservations.filter((item) => item.status === "reserved").sort((a, b) => a.start_at.localeCompare(b.start_at)) as T;
+  }
+  const reservationCancel = cleanPath.match(/^\/reservations\/(\d+)\/cancel$/);
+  if (reservationCancel && method === "POST") {
+    const item = demoState.reservations.find((reservation) => reservation.id === Number(reservationCancel[1]) && reservation.status === "reserved");
+    if (!item) throw new Error("Faol bron topilmadi.");
+    item.status = "cancelled";
+    item.cancelled_at = now;
+    log("reservation.cancel", "reservation", item.id);
+    return item as T;
+  }
   if (cleanPath === "/customers") {
     if (method === "POST") {
       const login = String(body.login ?? "").trim();
@@ -248,7 +283,7 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
       throw new Error("1 dan 64 tagacha takrorlanmaydigan PC tanlang.");
     }
     const selectedPcs = pcIds.map((pcId) => demoState.pcs.find((item) => item.id === pcId));
-    if (selectedPcs.some((pc) => !pc || pc.connection_status !== "online" || pc.operational_status !== "active" || demoState.sessions.some((session) => session.pc_id === pc!.id))) {
+    if (selectedPcs.some((pc) => !pc || pc.connection_status !== "online" || pc.operational_status !== "active" || demoState.sessions.some((session) => session.pc_id === pc!.id) || demoState.reservations.some((reservation) => reservation.pc_id === pc!.id && reservation.status === "reserved"))) {
       throw new Error("Tanlangan PC mavjud emas, band yoki hozir ishlatib bo'lmaydi.");
     }
     const complimentaryPcIds = Array.from({ length: Math.floor(pcIds.length / 10) }, () => 0);
