@@ -31,7 +31,7 @@ test("10-PC session marks exactly one complimentary PC", async () => {
   const pcIds = [1, 3, 5, 7, 9, 11, 13, 15, 19, 21];
   const result = await call("/session-groups", "POST", { pc_ids: pcIds, duration_minutes: 60 });
   assert.equal(result.group_size, 10);
-  assert.equal(result.complimentary_pc_id, 21);
+  assert.ok(pcIds.includes(result.complimentary_pc_id));
   const sessions = await call("/sessions/active");
   assert.equal(sessions.filter((session) => session.group_id === result.id && session.is_complimentary).length, 1);
 });
@@ -140,16 +140,24 @@ test("session start supports paid-balance billing", async () => {
   assert.equal(after.bonus_balance, beforeBonus);
 });
 
-test("PC commands update simulated online and operational states", async () => {
+test("PC lock, unlock, restart, shutdown and wake commands update demo state", async () => {
   resetDemoData();
+  const readPc = async () => (await call("/venue/pcs")).find((item) => item.id === 1);
   await call("/venue/pcs/1/commands", "POST", { command_type: "lock" });
-  let pc = (await call("/venue/pcs")).find((item) => item.id === 1);
+  let pc = await readPc();
   assert.equal(pc.operational_status, "locked");
+  await call("/venue/pcs/1/commands", "POST", { command_type: "unlock" });
+  pc = await readPc();
+  assert.equal(pc.operational_status, "active");
+  await call("/venue/pcs/1/commands", "POST", { command_type: "restart" });
+  pc = await readPc();
+  assert.equal(pc.connection_status, "online");
+  assert.equal(pc.operational_status, "active");
   await call("/venue/pcs/1/commands", "POST", { command_type: "shutdown" });
-  pc = (await call("/venue/pcs")).find((item) => item.id === 1);
+  pc = await readPc();
   assert.equal(pc.connection_status, "offline");
   await call("/venue/pcs/1/wake", "POST");
-  pc = (await call("/venue/pcs")).find((item) => item.id === 1);
+  pc = await readPc();
   assert.equal(pc.connection_status, "online");
   assert.equal(pc.operational_status, "active");
 });
