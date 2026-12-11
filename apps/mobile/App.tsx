@@ -34,7 +34,7 @@ type User = { id: number; username: string; full_name: string; role: string };
 type Zone = { id: number; code: string; name: string; monitor_hz: number };
 type PC = { id: number; pc_number: number; display_name: string; zone_id: number | null; connection_status: string; operational_status: string };
 type Session = { id: number; group_id: number; pc_id: number; pc_number: number; billing_zone_id?: number | null; customer_id: number | null; started_at: string; expires_at: string | null; is_complimentary: boolean; status: string; payment_method?: string; prepaid_amount?: number; service_items?: { name: string; quantity: number; unit_price: number; total: number }[] };
-type Customer = { id: number; full_name: string; phone: string; customer_type: string; paid_balance: number; bonus_balance: number; is_active: boolean };
+type Customer = { id: number; username?: string; password?: string; full_name: string; phone: string; customer_type: string; paid_balance: number; bonus_balance: number; is_active: boolean };
 type Shift = { id: number; status: string; opening_cash: number; expected_cash: number | null; expected_card: number | null; actual_cash: number | null; actual_card: number | null };
 type TopUpTier = { id: number; customer_type: string; paid_amount: number; bonus_amount: number; is_active: boolean };
 type ServiceProduct = { id: number; name: string; category: string; sale_price: number; stock_quantity: number; low_stock: boolean; is_active: boolean };
@@ -723,8 +723,8 @@ export default function App() {
   async function handleCreateCustomer() {
     const login = newCustomerLogin.trim();
     const customerPassword = newCustomerPassword;
-    if (login.length < 4) { setError("Login kamida 4 ta belgidan iborat bo'lishi kerak."); return; }
-    if (customerPassword.length < 6) { setError("Parol kamida 6 ta belgidan iborat bo'lishi kerak."); return; }
+    if (!login) { setError("Loginni kiriting."); return; }
+    if (!customerPassword) { setError("Parolni kiriting."); return; }
     setBusy(true); setError("");
     try {
       const result = await api<{ customer: Customer; credentials: { login: string; password: string } }>("/customers", token, {
@@ -940,15 +940,16 @@ export default function App() {
             <Text style={styles.cardTitle}>Yangi mijoz hisobini ochish</Text>
             <Text style={styles.muted}>Login va parol majburiy. Ism va telefon raqami ixtiyoriy.</Text>
             <TextInput style={styles.input} value={newCustomerLogin} onChangeText={setNewCustomerLogin} placeholder="Mijoz logini *" placeholderTextColor="#737d8c" autoCapitalize="none" autoCorrect={false} />
-            <TextInput style={styles.input} value={newCustomerPassword} onChangeText={setNewCustomerPassword} placeholder="Mijoz paroli * (kamida 6 belgi)" placeholderTextColor="#737d8c" secureTextEntry={!showNewCustomerPassword} autoCapitalize="none" />
+            <TextInput style={styles.input} value={newCustomerPassword} onChangeText={setNewCustomerPassword} placeholder="Mijoz paroli *" placeholderTextColor="#737d8c" secureTextEntry={!showNewCustomerPassword} autoCapitalize="none" />
             <Pressable onPress={() => setShowNewCustomerPassword((value) => !value)} style={{ alignSelf: "flex-end", paddingVertical: 5 }}><Text style={styles.link}>{showNewCustomerPassword ? "Parolni yashirish" : "Parolni ko'rsatish"}</Text></Pressable>
             <TextInput style={styles.input} value={newCustomerName} onChangeText={setNewCustomerName} placeholder="Ism familiya (ixtiyoriy)" placeholderTextColor="#737d8c" />
             <TextInput style={styles.input} value={newCustomerPhone} onChangeText={setNewCustomerPhone} placeholder="Telefon raqam (ixtiyoriy)" placeholderTextColor="#737d8c" keyboardType="phone-pad" />
-            <Pressable style={styles.primaryButton} onPress={handleCreateCustomer} disabled={busy || newCustomerLogin.trim().length < 4 || newCustomerPassword.length < 6}><Text style={styles.primaryText}>{busy ? "Saqlanmoqda..." : "Hisob ochish"}</Text></Pressable>
+            <Pressable style={styles.primaryButton} onPress={handleCreateCustomer} disabled={busy || !newCustomerLogin.trim() || !newCustomerPassword}><Text style={styles.primaryText}>{busy ? "Saqlanmoqda..." : "Hisob ochish"}</Text></Pressable>
           </View>
           <TextInput style={styles.input} value={search} onChangeText={setSearch} placeholder="Ism yoki telefon" placeholderTextColor="#737d8c" />
           {filteredCustomers.map((customer) => <View key={customer.id} style={styles.rowCard}>
-            <Text style={styles.cardTitle}>{customer.full_name}</Text><Text style={styles.muted}>{customer.phone}</Text>
+            <Text style={styles.cardTitle}>{customer.full_name || `Mijoz #${customer.id}`}</Text><Text style={styles.muted}>{customer.phone || "Telefon kiritilmagan"}</Text>
+            {user?.role === "admin" && <View style={styles.credentialBox}><Text style={styles.credentialLabel}>MIJOZ LOGINI</Text><Text selectable style={styles.credentialValue}>{customer.username ?? "—"}</Text><Text style={[styles.credentialLabel, { marginTop: 8 }]}>MIJOZ PAROLI</Text><Text selectable style={styles.credentialValue}>{customer.password ?? "Eski hisob: parol qayta belgilanadi"}</Text></View>}
             <Text style={styles.balance}>Asosiy: {money(customer.paid_balance)} · Bonus: {money(customer.bonus_balance)}</Text>
             <Text style={styles.muted}>Asosiy (haqiqiy) balansdan pul yechish</Text>
             <TextInput style={styles.input} value={manualDebitAmount} onChangeText={setManualDebitAmount} keyboardType="numeric" placeholder="Yechish summasi" placeholderTextColor="#737d8c" />

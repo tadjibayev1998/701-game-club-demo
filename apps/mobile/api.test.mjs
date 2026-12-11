@@ -333,16 +333,17 @@ test("daytime package rejects non-Main Zone PCs", async () => {
   }), /faqat Main Zone/);
 });
 
-test("new customer requires a unique login and password; name and phone are optional", async () => {
+test("customer credentials accept one character, are unique, and remain visible to admin records", async () => {
   resetDemoData();
-  await assert.rejects(call("/customers", "POST", { login: "", password: "secret1" }), /Login/);
-  await assert.rejects(call("/customers", "POST", { login: "new-user", password: "123" }), /Parol/);
-  const created = await call("/customers", "POST", { login: "new-user", password: "secret1" });
+  await assert.rejects(call("/customers", "POST", { login: "", password: "x" }), /Login/);
+  await assert.rejects(call("/customers", "POST", { login: "x", password: "" }), /Parol/);
+  const created = await call("/customers", "POST", { login: "7", password: "a" });
   assert.equal(created.customer.full_name, "");
   assert.equal(created.customer.phone, "");
-  assert.deepEqual(created.credentials, { login: "new-user", password: "secret1" });
-  await assert.rejects(call("/customers", "POST", { login: "NEW-USER", password: "secret22" }), /login band/);
+  assert.deepEqual(created.credentials, { login: "7", password: "a" });
+  await assert.rejects(call("/customers", "POST", { login: "7", password: "b" }), /login band/);
   const listed = await call("/customers");
   assert.equal(listed[0].id, created.customer.id);
-  assert.equal(Object.hasOwn(listed[0], "password"), false);
+  assert.equal(listed[0].username, "7");
+  assert.equal(listed[0].password, "a");
 });
