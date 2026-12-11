@@ -26,7 +26,7 @@ const demoSeed = (): DemoState => {
   ];
   const pcs = Array.from({ length: 64 }, (_, index) => {
     const pcNumber = index + 1;
-    const zone = pcNumber <= 40 ? zones[0] : pcNumber <= 50 ? zones[1] : pcNumber <= 60 ? zones[2] : zones[3];
+    const zone = pcNumber <= 40 ? zones[0] : pcNumber <= 50 ? zones[2] : pcNumber <= 60 ? zones[1] : zones[3];
     return {
       id: pcNumber, pc_number: pcNumber, display_name: `PC ${pcNumber}`, zone_id: zone.id,
       connection_status: pcNumber % 17 === 0 ? "offline" : "online",
