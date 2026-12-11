@@ -100,7 +100,7 @@ function calculateSessionAmount(session: DemoRecord, end: Date): number {
   const flush = () => { if (segmentMinutes > 0 && segmentRate >= 0) total += Math.ceil(segmentMinutes) * segmentRate / 60; };
   for (let t = start.getTime(); t < stop.getTime(); t += 60000) {
     const date = new Date(t);
-    const hour = date.getHours();
+    const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tashkent", hour: "2-digit", hourCycle: "h23" }).format(date));
     const period = hour >= 10 && hour < 18 ? "day" : "night";
     const rate = demoState.rates.find((item) => item.zone_id === demoState.pcs.find((pc) => pc.id === session.pc_id)?.zone_id && item.period_code === period)?.hourly_rate ?? 0;
     if (rate !== segmentRate) { flush(); segmentMinutes = 0; segmentRate = rate; }
@@ -245,9 +245,10 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     const dayPackage = body.day_package === true;
     if (dayPackage && selectedPcs.some((pc) => pc!.zone_id !== 1)) throw new Error("Kunduzgi paket faqat Main Zone uchun.");
     const startTime = new Date();
-    if (dayPackage && (startTime.getHours() < 10 || startTime.getHours() >= 18)) throw new Error("Kunduzgi paket faqat 10:00–18:00 oralig'ida boshlanadi.");
+    const tashkentHour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tashkent", hour: "2-digit", hourCycle: "h23" }).format(startTime));
+    if (dayPackage && (tashkentHour < 10 || tashkentHour >= 18)) throw new Error("Kunduzgi paket faqat 10:00–18:00 oralig'ida boshlanadi.");
     const endTime = dayPackage ? new Date(startTime) : new Date(startTime.getTime() + Number(body.duration_minutes ?? 60) * 60000);
-    if (dayPackage) endTime.setHours(18, 0, 0, 0);
+    if (dayPackage) endTime.setUTCHours(13, 0, 0, 0);
     const totalAmount = dayPackage ? (pcIds.length - (complimentaryPcId ? 1 : 0)) * 40000 : pcIds.filter((id) => id !== complimentaryPcId).reduce((sum, pcId) =>
       sum + calculateSessionAmount({ pc_id: pcId, started_at: startTime.toISOString(), is_complimentary: false, service_items: [] }, endTime), 0);
     if (body.payment_method === "balance") {
