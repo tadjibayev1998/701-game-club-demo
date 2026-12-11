@@ -136,14 +136,16 @@ export default function App() {
   const idempotencyCache = useRef<Record<string, string>>({});
 
   const loadData = useCallback(async (authToken: string) => {
-    const [zoneData, pcData, sessionData, shiftData, rateData] = await Promise.all([
+    const [zoneData, pcData, sessionData, shiftData, rateData, customerData, tierData] = await Promise.all([
       api<Zone[]>("/venue/zones", authToken, {}, apiBase),
       api<PC[]>("/venue/pcs", authToken, {}, apiBase),
       api<Session[]>("/sessions/active", authToken, {}, apiBase),
       api<Shift | null>("/cashier-shifts/current", authToken, {}, apiBase),
       api<ZoneHourlyRate[]>("/venue/zone-rates", authToken, {}, apiBase),
+      api<Customer[]>("/customers", authToken, {}, apiBase),
+      api<TopUpTier[]>("/customers/top-up-tiers", authToken, {}, apiBase),
     ]);
-    setZones(zoneData); setPcs(pcData); setSessions(sessionData); setShift(shiftData); setZoneRates(rateData);
+    setZones(zoneData); setPcs(pcData); setSessions(sessionData); setShift(shiftData); setZoneRates(rateData); setCustomers(customerData); setTopUpTiers(tierData);
   }, [apiBase]);
 
   const loadCustomers = useCallback(async () => {
@@ -856,7 +858,7 @@ export default function App() {
           <Text style={styles.sectionTitle}>Zonalar</Text>
           {zones.map((zone) => <View key={zone.id} style={styles.rowCard}><Text style={styles.cardTitle}>{zone.name}</Text><Text style={styles.muted}>{zone.monitor_hz} Hz</Text></View>)}
           <Text style={styles.sectionTitle}>Faol seanslar ({sessions.length})</Text>
-          {sessions.map((session) => { const customer = customers.find((item) => item.id === session.customer_id); const elapsed = Math.max(0, Math.floor((clockNow - new Date(session.started_at).getTime()) / 60000)); const serviceTotal = (session.service_items ?? []).reduce((sum, item) => sum + item.total, 0); return <View key={session.id} style={styles.rowCard}><Text style={styles.cardTitle}>PC {session.pc_number} · {session.is_complimentary ? "9+1 bepul" : "Faol"}</Text><Text style={styles.muted}>Mijoz: {customer ? customer.full_name + " · ID " + customer.id : "Walk-in"} · Kelgan: {new Date(session.started_at).toLocaleTimeString()}</Text><Text style={styles.muted}>O'ynagan: {Math.floor(elapsed / 60)} soat {elapsed % 60} daqiqa · {session.payment_method === "pay_after_play" ? "Pay After Play" : "Oldindan to'lov"}</Text><Text style={styles.muted}>Bar: {(session.service_items ?? []).map((item) => item.name + " ×" + item.quantity).join(", ") || "Buyurtma yo'q"}</Text><Text style={styles.balance}>Bar jami: {money(serviceTotal)} · O'yin haqi yopishda hisoblanadi</Text></View>; })}
+          {sessions.map((session) => { const customer = customers.find((item) => item.id === session.customer_id); const elapsed = Math.max(0, Math.floor((clockNow - new Date(session.started_at).getTime()) / 60000)); const serviceTotal = (session.service_items ?? []).reduce((sum, item) => sum + item.total, 0); return <View key={session.id} style={styles.rowCard}><Text style={styles.cardTitle}>PC {session.pc_number} · {session.is_complimentary ? "9+1 bepul" : "Faol"}</Text><Text style={styles.muted}>Mijoz: {customer ? customer.full_name + " · ID " + customer.id : "Walk-in"} · Kelgan: {new Date(session.started_at).toLocaleTimeString()}</Text><Text style={styles.muted}>O'ynagan: {Math.floor(elapsed / 60)} soat {elapsed % 60} daqiqa · {session.payment_method === "pay_after_play" ? "Pay After Play" : "Oldindan to'lov"}</Text><Text style={styles.muted}>Bar: {(session.service_items ?? []).map((item) => item.name + " ×" + item.quantity).join(", ") || "Buyurtma yo'q"}</Text><Text style={styles.balance}>Bar jami: {money(serviceTotal)} · O'yin haqi: {money(sessionBreakdown(session).gameAmount)}</Text><Text style={styles.balance}>Joriy jami: {money(sessionBreakdown(session).total)}</Text></View>; })}
           {!sessions.length && <Text style={styles.muted}>Faol seans yo'q.</Text>}
         </>}
         {page === "pcs" && <>
