@@ -1095,6 +1095,27 @@ export default function App() {
           </View>)}
         </>}
       </ScrollView>
+      <Modal visible={!!pendingTransfer} transparent animationType="fade" onRequestClose={() => setPendingTransfer(null)}>
+        <View style={styles.modalShade}>
+          <View style={styles.modalCard}>
+            <Text style={styles.heading}>Seansni boshqa PC ga ko'chirish</Text>
+            <Text style={styles.muted}>Joriy PC: ${pendingTransfer?.pc_number}. O'ynagan vaqt, tarif hisoblagichi, oldindan to'lov va bar buyurtmalari saqlanadi.</Text>
+            <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ paddingBottom: 8 }}>
+              {pcs.filter((pc) => pc.id !== pendingTransfer?.pc_id && pc.connection_status === "online" && pc.operational_status === "active" && !sessions.some((session) => session.pc_id === pc.id)).map((pc) => {
+                const zone = pc.zone_id ? zoneById.get(pc.zone_id) : null;
+                return <Pressable key={pc.id} style={[styles.rowCard, transferTargetPcId === pc.id && styles.selectedButton]} onPress={() => setTransferTargetPcId(pc.id)}>
+                  <Text style={styles.cardTitle}>PC {String(pc.pc_number).padStart(2, "0")}</Text>
+                  <Text style={styles.muted}>{zone?.name ?? "Zona belgilanmagan"} · {pc.display_name} · Bo'sh</Text>
+                </Pressable>;
+              })}
+            </ScrollView>
+            <View style={styles.buttonRow}>
+              <Pressable style={styles.secondaryButton} onPress={() => setPendingTransfer(null)} disabled={busy}><Text style={styles.buttonText}>Bekor qilish</Text></Pressable>
+              <Pressable style={styles.primaryButton} onPress={() => void handleTransferSession()} disabled={busy || transferTargetPcId === null}><Text style={styles.primaryText}>{busy ? "Ko'chirilmoqda..." : "Seansni ko'chirish"}</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={sessionStartModalOpen} transparent animationType="fade" onRequestClose={() => setSessionStartModalOpen(false)}>
         <View style={styles.modalShade}>
           <View style={styles.modalCard}>
