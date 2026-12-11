@@ -1,8 +1,22 @@
 export const DEFAULT_API_BASE_URL = process.env.EXPO_PUBLIC_API_URL?.trim() ?? "";
 
 type DemoRecord = Record<string, any>;
+type DemoState = {
+  zones: DemoRecord[];
+  pcs: DemoRecord[];
+  sessions: DemoRecord[];
+  customers: DemoRecord[];
+  products: DemoRecord[];
+  shift: DemoRecord;
+  nextId: DemoRecord;
+  rates: DemoRecord[];
+  tiers: DemoRecord[];
+  expenses: DemoRecord[];
+  staff: DemoRecord[];
+  audit: DemoRecord[];
+};
 
-const demoSeed = (): DemoRecord => {
+const demoSeed = (): DemoState => {
   const now = Date.now();
   const zones = [
     { id: 1, code: "main", name: "Main Zone", monitor_hz: 165 },
