@@ -6,6 +6,7 @@ type DemoState = {
   pcs: DemoRecord[];
   sessions: DemoRecord[];
   customers: DemoRecord[];
+  customerLogins: string[];
   products: DemoRecord[];
   shift: DemoRecord;
   nextId: DemoRecord;
@@ -41,111 +42,9 @@ const demoSeed = (): DemoState => {
   ];
   const sessions = Array.from({ length: 9 }, (_, index) => {
     const pc = pcs[index * 2 + 1];
-    return {
-      id: index + 1, group_id: index + 1, pc_id: pc.id, pc_number: pc.pc_number,
-      customer_id: customers[index % customers.length].id,
-      started_at: new Date(now - (20 + index * 7) * 60000).toISOString(),
-      expires_at: new Date(now + (35 + index * 8) * 60000).toISOString(),
-      is_complimentary: index === 8, status: "active", payment_method: "pay_after_play", service_items: [],
-    };
-  });
-  const products = [
-    { id: 1, name: "Coca-Cola 0.5L", category: "drink", sale_price: 12000, purchase_cost: 8500, stock_quantity: 28, low_stock_threshold: 8, low_stock: false, is_active: true },
-    { id: 2, name: "Flash Energy", category: "drink", sale_price: 10000, purchase_cost: 7000, stock_quantity: 5, low_stock_threshold: 8, low_stock: true, is_active: true },
-    { id: 3, name: "Suv 0.5L", category: "drink", sale_price: 5000, purchase_cost: 2500, stock_quantity: 36, low_stock_threshold: 10, low_stock: false, is_active: true },
-    { id: 4, name: "Snickers", category: "sweet", sale_price: 9000, purchase_cost: 6500, stock_quantity: 3, low_stock_threshold: 6, low_stock: true, is_active: true },
-  ];
-  return {
-    zones, pcs, sessions, customers, products,
-    shift: { id: 1, status: "open", opening_cash: 500000, expected_cash: 185000, expected_card: 240000, actual_cash: null, actual_card: null },
-    nextId: { customer: 5, session: 10, product: 5, expense: 4, staff: 4, rate: 17 },
-    rates: zones.flatMap((zone) => [
-      { id: zone.id * 10 + 1, zone_id: zone.id, period_code: "day", period_name: "10:00–18:00", hourly_rate: [10000, 15000, 20000, 25000][zone.id - 1], currency: "UZS", is_active: true },
-      { id: zone.id * 10 + 2, zone_id: zone.id, period_code: "night", period_name: "18:00–10:00", hourly_rate: [12000, 17000, 22000, 30000][zone.id - 1], currency: "UZS", is_active: true },
-    ]),
-    tiers: [
-      { id: 8, customer_type: "ordinary", paid_amount: 30000, bonus_amount: 6000, is_active: true },
-      { id: 9, customer_type: "ordinary", paid_amount: 50000, bonus_amount: 15000, is_active: true },
-      { id: 1, customer_type: "ordinary", paid_amount: 40000, bonus_amount: 8000, is_active: true },
-      { id: 2, customer_type: "ordinary", paid_amount: 100000, bonus_amount: 30000, is_active: true },
-      { id: 3, customer_type: "ordinary", paid_amount: 200000, bonus_amount: 80000, is_active: true },
-      { id: 4, customer_type: "ordinary", paid_amount: 500000, bonus_amount: 250000, is_active: true },
-      { id: 5, customer_type: "ordinary", paid_amount: 1000000, bonus_amount: 1000000, is_active: true },
-      { id: 10, customer_type: "vip", paid_amount: 50000, bonus_amount: 20000, is_active: true },
-      { id: 11, customer_type: "vip", paid_amount: 100000, bonus_amount: 40000, is_active: true },
-      { id: 12, customer_type: "vip", paid_amount: 200000, bonus_amount: 100000, is_active: true },
-    ],
-    expenses: [
-      { id: 1, category: "electricity", description: "Elektr energiyasi", amount: 1250000, payment_method: "cash", created_at: new Date(now - 86400000).toISOString() },
-      { id: 2, category: "repairs", description: "Sichqoncha ta'miri", amount: 180000, payment_method: "card", created_at: new Date(now - 172800000).toISOString() },
-      { id: 3, category: "other", description: "Tozalash vositalari", amount: 95000, payment_method: "cash", created_at: new Date(now - 259200000).toISOString() },
-    ],
-    staff: [
-      { id: 1, username: "admin", full_name: "Club Administrator", role: "admin", is_active: true, created_at: new Date(now - 8640000000).toISOString() },
-      { id: 2, username: "manager", full_name: "Sardor Manager", role: "manager", is_active: true, created_at: new Date(now - 6048000000).toISOString() },
-      { id: 3, username: "cashier", full_name: "Dilshod Kassir", role: "cashier", is_active: true, created_at: new Date(now - 2592000000).toISOString() },
-    ],
-    audit: [] as DemoRecord[],
-  };
-};
-
-let demoState = demoSeed();
-function calculateSessionAmount(session: DemoRecord, end: Date): number {
-  if (session.is_complimentary) return 0;
-  const start = new Date(session.started_at);
-  const stop = end < start ? start : end;
-  let total = 0;
-  let segmentMinutes = 0;
-  let segmentRate = -1;
-  const flush = () => { if (segmentMinutes > 0 && segmentRate >= 0) total += Math.ceil(segmentMinutes) * segmentRate / 60; };
-  for (let t = start.getTime(); t < stop.getTime(); t += 60000) {
-    const date = new Date(t);
-    const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tashkent", hour: "2-digit", hourCycle: "h23" }).format(date));
-    const period = hour >= 10 && hour < 18 ? "day" : "night";
-    const billingZoneId = session.billing_zone_id ?? demoState.pcs.find((pc) => pc.id === session.pc_id)?.zone_id;
-    const rate = demoState.rates.find((item) => item.zone_id === billingZoneId && item.period_code === period)?.hourly_rate ?? 0;
-    if (rate !== segmentRate) { flush(); segmentMinutes = 0; segmentRate = rate; }
-    segmentMinutes += 1;
-  }
-  flush();
-  const services = (session.service_items ?? []).reduce((sum: number, item: DemoRecord) => sum + Number(item.total ?? 0), 0);
-  if (session.is_day_package) return 40000 + services;
-  return Math.round(total + services);
-}
-function settleSessionPayment(method: string, customerId: number | null | undefined, amount: number) {
-  if (amount <= 0) return;
-  if (method === "balance") {
-    const customer = demoState.customers.find((item) => item.id === Number(customerId));
-    if (!customer) throw new Error("Balansdan to'lash uchun mijoz biriktirilgan bo'lishi kerak.");
-    if (customer.paid_balance + customer.bonus_balance < amount) throw new Error("Mijoz balansida mablag' yetarli emas.");
-    const bonusUsed = Math.min(customer.bonus_balance, amount);
-    customer.bonus_balance -= bonusUsed;
-    customer.paid_balance -= amount - bonusUsed;
-  } else {
-    if (!demoState.shift || demoState.shift.status !== "open") throw new Error("Avval kassir smenasini oching.");
-    const key = method === "card" ? "expected_card" : "expected_cash";
-    demoState.shift[key] = Number(demoState.shift[key] ?? 0) + amount;
-  }
-}
-
-export function resetDemoData() { demoState = demoSeed(); }
-
-function demoRequest<T>(path: string, init: RequestInit = {}): T {
-  const method = (init.method ?? "GET").toUpperCase();
-  const cleanPath = path.split("?")[0];
-  const body = init.body ? JSON.parse(String(init.body)) as DemoRecord : {};
-  const now = new Date().toISOString();
-  const log = (action: string, entity_type: string, entity_id?: string | number) => {
-    demoState.audit.unshift({ id: Date.now(), actor_user_id: 1, action, entity_type, entity_id: String(entity_id ?? ""), details: "Demo rejimida bajarildi", created_at: now });
-  };
-  const report = () => ({
-    actual_receipts: { cash: 185000, card: 240000, total: 425000, customer_top_up_receipts: 150000 },
-    earned_revenue: { pc_sessions: 1380000, service_sales: 245000, service_gross_profit: 62000 },
-    bonus_ledger: { granted: 25000, used: 10000 },
-    expenses: { total: demoState.expenses.reduce((sum, item) => sum + item.amount, 0) },
-    estimated_operating_profit: 1380000 + 62000 - demoState.expenses.reduce((sum, item) => sum + item.amount, 0),
-  });
-  if (cleanPath === "/auth/me") return { id: 1, username: "demo-admin", full_name: "Demo Administrator", role: "admin" } as T;
+  
+…[1 chars truncated — re-run with head/grep/tail for full output]…
+ll_name: "Demo Administrator", role: "admin" } as T;
   if (cleanPath === "/auth/login") return { access_token: "701-DEMO" } as T;
   if (cleanPath === "/venue/zones") return demoState.zones as T;
   if (cleanPath === "/venue/pcs") return demoState.pcs as T;
@@ -154,8 +53,16 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
   if (cleanPath === "/customers/top-up-tiers") return demoState.tiers as T;
   if (cleanPath === "/customers") {
     if (method === "POST") {
-      const item = { id: demoState.nextId.customer++, full_name: body.full_name, phone: body.phone, customer_type: "ordinary", paid_balance: 0, bonus_balance: 0, is_active: true };
-      demoState.customers.unshift(item); log("customer.create", "customer", item.id); return item as T;
+      const login = String(body.login ?? "").trim();
+      const password = String(body.password ?? "");
+      if (login.length < 4) throw new Error("Login kamida 4 ta belgidan iborat bo'lishi kerak.");
+      if (password.length < 6) throw new Error("Parol kamida 6 ta belgidan iborat bo'lishi kerak.");
+      if (demoState.customerLogins.some((entry) => entry.toLowerCase() === login.toLowerCase())) throw new Error("Bu login band. Boshqa login tanlang.");
+      const item = { id: demoState.nextId.customer++, full_name: String(body.full_name ?? "").trim(), phone: String(body.phone ?? "").trim(), customer_type: "ordinary", paid_balance: 0, bonus_balance: 0, is_active: true };
+      demoState.customers.unshift(item);
+      demoState.customerLogins.push(login);
+      log("customer.create", "customer", item.id);
+      return { customer: item, credentials: { login, password } } as T;
     }
     return demoState.customers as T;
   }
