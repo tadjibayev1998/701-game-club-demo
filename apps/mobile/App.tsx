@@ -896,15 +896,15 @@ export default function App() {
           <Pressable onPress={logout}><Text style={styles.logout}>Chiqish</Text></Pressable>
         </View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabContent}>
+      <View style={styles.tabs}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabContent}>
         {(["overview", "pcs", "reservations", "customers", "services", "tariffs", "team", "finance"] as Page[]).filter((key) => (key !== "finance" || canManagePC) && (key !== "tariffs" || user.role === "admin") && (key !== "team" || canManagePC) && (key !== "reservations" || (canManagePC && token === "701-DEMO"))).map((key) => (
           <Pressable key={key} onPress={() => setPage(key)} accessibilityRole="button" accessibilityState={{ selected: page === key }} style={[styles.tab, page === key && styles.tabActive]}>
             <Text numberOfLines={1} style={[styles.tabText, page === key && styles.tabTextActive]}>{({ overview: "Bosh sahifa", pcs: "Kompyuterlar", reservations: "Bronlar", customers: "Mijozlar", services: "Savdo", tariffs: "Tariflar", team: "Jamoa", finance: "Hisobot" })[key]}</Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </ScrollView></View>
       {token === "701-DEMO" && <View style={{ marginHorizontal: 16, marginTop: 8, padding: 9, borderRadius: 9, backgroundColor: "#211f17", borderWidth: 1, borderColor: "#514522" }}><Text style={{ color: "#e8c82f", fontSize: 12, fontWeight: "800" }}>DEMO REJIMI · TEST MA’LUMOTLARI</Text><Text style={{ color: "#d6d0b4", fontSize: 11, marginTop: 3 }}>Bu amallar faqat telefon ichidagi vaqtinchalik demo ma’lumotlarini o‘zgartiradi. Klub serveriga ulanmagan.</Text></View>}
-      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor="#e8c82f" />}>
+      <ScrollView style={styles.mainContent} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor="#e8c82f" />}>
         {!!error && <Text style={styles.error}>{error}</Text>}
         {page === "overview" && <>
           <Text style={styles.heading}>Umumiy ko'rinish</Text>
@@ -1330,7 +1330,8 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomColor: "#2a3039", borderBottomWidth: 1 },
   logout: { color: "#e8c82f", fontSize: 12, fontWeight: "800" },
   link: { color: "#e8c82f", fontSize: 11, fontWeight: "700", marginTop: 10 },
-  tabs: { flexGrow: 0, borderBottomColor: "#252c36", borderBottomWidth: 1, backgroundColor: "#101318" },
+  tabs: { height: 54, flexGrow: 0, flexShrink: 0, borderBottomColor: "#252c36", borderBottomWidth: 1, backgroundColor: "#101318", justifyContent: "center" },
+  mainContent: { flex: 1, minHeight: 0 },
   tabContent: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 8, gap: 6 },
   tab: { paddingVertical: 10, paddingHorizontal: 13, borderRadius: 9, alignItems: "center", justifyContent: "center", minHeight: 38 },
   tabActive: { backgroundColor: "#2c281b", borderWidth: 1, borderColor: "#6d5a20" },
