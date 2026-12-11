@@ -188,7 +188,7 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
       saleLines.push({ product_id: product.id, name: product.name, quantity: line.quantity, unit_price: product.sale_price, total: product.sale_price * line.quantity });
     }
     if (linkedSession) linkedSession.service_items = [...(linkedSession.service_items ?? []), ...saleLines];
-    if (body.payment_method === "balance" && body.customer_id) {
+    if (!linkedSession && body.payment_method === "balance" && body.customer_id) {
       const customer = demoState.customers.find((item) => item.id === Number(body.customer_id));
       if (!customer) throw new Error("Demo mijoz topilmadi.");
       if (body.balance_source === "paid") {
@@ -201,11 +201,11 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
         customer.paid_balance -= total - bonusUsed;
       }
     }
-    if (body.payment_method !== "balance" && demoState.shift) {
+    if (!linkedSession && body.payment_method !== "balance" && demoState.shift) {
       const key = body.payment_method === "card" ? "expected_card" : "expected_cash";
       demoState.shift[key] = Number(demoState.shift[key] ?? 0) + total;
     }
-    log("service.sale", "sale"); return { total_amount: total, replayed: false } as T;
+    log("service.sale", "sale"); return { total_amount: total, deferred_to_session_close: Boolean(linkedSession), replayed: false } as T;
   }
   if (cleanPath === "/cashier-shifts" && method === "POST") {
     demoState.shift = { id: 1, status: "open", opening_cash: Number(body.opening_cash ?? 0), expected_cash: 0, expected_card: 0, actual_cash: null, actual_card: null };
@@ -229,17 +229,8 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     const duration = Number(body.duration_minutes ?? 60);
     const startTime = new Date();
     const endTime = new Date(startTime.getTime() + duration * 60000);
-    const totalAmount = pcIds.filter((id) => id !== complimentaryPcId).reduce((sum, pcId) => {
-      const pc = demoState.pcs.find((item) => item.id === pcId)!;
-      const dayRate = demoState.rates.find((rate) => rate.zone_id === pc.zone_id && rate.period_code === "day")!.hourly_rate;
-      const nightRate = demoState.rates.find((rate) => rate.zone_id === pc.zone_id && rate.period_code === "night")!.hourly_rate;
-      let cost = 0;
-      for (let t = startTime.getTime(); t < endTime.getTime(); t += 60000) {
-        const hour = new Date(t).getHours();
-        cost += (hour >= 10 && hour < 18 ? dayRate : nightRate) / 60;
-      }
-      return sum + Math.round(cost);
-    }, 0);
+    const totalAmount = pcIds.filter((id) => id !== complimentaryPcId).reduce((sum, pcId) =>
+      sum + calculateSessionAmount({ pc_id: pcId, started_at: startTime.toISOString(), is_complimentary: false, service_items: [] }, endTime), 0);
     if (body.payment_method === "balance") {
       const customer = demoState.customers.find((item) => item.id === Number(body.customer_id));
       if (!customer) throw new Error("Mijoz balansidan to'lov uchun mijozni tanlang.");
@@ -258,7 +249,7 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
         customer_id: body.customer_id ?? null, started_at: startTime.toISOString(),
         expires_at: body.payment_method === "pay_after_play" ? null : endTime.toISOString(),
         is_complimentary: complimentaryPcId === pcId, status: "active",
-        payment_method: body.payment_method ?? "cash", prepaid_amount: body.payment_method === "pay_after_play" ? 0 : Math.round(totalAmount / Math.max(1, pcIds.length - (complimentaryPcId ? 1 : 0))),
+        payment_method: body.payment_method ?? "cash", prepaid_amount: body.payment_method === "pay_after_play" || complimentaryPcId === pcId ? 0 : calculateSessionAmount({ pc_id: pcId, started_at: startTime.toISOString(), is_complimentary: false, service_items: [] }, endTime),
         service_items: [],
       });
     });
