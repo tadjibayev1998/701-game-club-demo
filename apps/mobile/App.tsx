@@ -149,6 +149,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [pcWarning, setPcWarning] = useState<{ title: string; message: string } | null>(null);
   const idempotencyCache = useRef<Record<string, string>>({});
   const pcWarningTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -759,12 +760,11 @@ export default function App() {
     const activeReservation = reservations.find((item) => item.pc_id === pc.id && item.status === "reserved");
     const showPcWarning = (title: string, message: string) => {
       if (pcWarningTimeout.current) clearTimeout(pcWarningTimeout.current);
-      setError(message);
+      setPcWarning({ title, message });
       pcWarningTimeout.current = setTimeout(() => {
-        setError((current) => current === message ? "" : current);
+        setPcWarning((current) => current?.message === message ? null : current);
         pcWarningTimeout.current = null;
       }, 2000);
-      if (Platform.OS !== "web") Alert.alert(title, message);
     };
     if (activeSession) {
       showPcWarning("PC BAND", "Bu PC BAND. Hozir bron qilib bo'lmaydi. Boshqa PC tanlang.");
@@ -941,6 +941,14 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" />
+      <Modal visible={!!pcWarning} transparent animationType="fade" onRequestClose={() => setPcWarning(null)}>
+        <View style={styles.modalShade}>
+          <View style={styles.pcWarningCard}>
+            <Text style={styles.pcWarningTitle}>{pcWarning?.title}</Text>
+            <Text style={styles.pcWarningMessage}>{pcWarning?.message}</Text>
+          </View>
+        </View>
+      </Modal>
       <View style={styles.header}>
         <View><Text style={styles.brand}>701 GAME CLUB</Text><Text style={styles.muted}>{user.full_name} · {user.role}</Text></View>
         <View style={{ alignItems: "flex-end", gap: 8 }}>
@@ -1494,6 +1502,9 @@ const styles = StyleSheet.create({
   selectedButton: { borderColor: "#e8c82f", backgroundColor: "#38321a" },
   modalShade: { flex: 1, backgroundColor: "rgba(0,0,0,0.78)", justifyContent: "center", padding: 14 },
   modalCard: { backgroundColor: "#171c23", borderColor: "#525d6a", borderWidth: 1, borderRadius: 14, padding: 16, maxHeight: "88%" },
+  pcWarningCard: { alignSelf: "center", width: "100%", maxWidth: 360, backgroundColor: "#211b16", borderColor: "#e8c82f", borderWidth: 1.5, borderRadius: 16, paddingVertical: 24, paddingHorizontal: 20, alignItems: "center", shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 18, elevation: 12 },
+  pcWarningTitle: { color: "#ffe16a", fontSize: 19, fontWeight: "900", textAlign: "center", letterSpacing: 0.6 },
+  pcWarningMessage: { color: "#f3f4f6", fontSize: 14, fontWeight: "700", textAlign: "center", lineHeight: 21, marginTop: 10 },
   sessionStartModalCard: { maxHeight: "88%" },
   sessionStartScroll: { maxHeight: "62%", flexGrow: 0, flexShrink: 1 },
 });
