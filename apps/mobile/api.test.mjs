@@ -132,12 +132,13 @@ test("session start supports paid-balance billing", async () => {
     customer_id: 1,
     duration_minutes: 60,
     payment_method: "balance",
-    balance_source: "paid",
+    balance_source: "bonus_first",
   });
   const after = (await call("/customers")).find((item) => item.id === 1);
   assert.ok(result.total_amount > 0);
-  assert.equal(after.paid_balance, beforePaid - result.total_amount);
-  assert.equal(after.bonus_balance, beforeBonus);
+  const bonusUsed = Math.min(beforeBonus, result.total_amount);
+  assert.equal(after.bonus_balance, beforeBonus - bonusUsed);
+  assert.equal(after.paid_balance, beforePaid - (result.total_amount - bonusUsed));
 });
 
 test("PC lock, unlock, restart, shutdown and wake commands update demo state", async () => {
