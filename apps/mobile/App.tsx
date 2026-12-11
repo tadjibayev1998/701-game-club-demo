@@ -78,6 +78,7 @@ export default function App() {
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [reservationPcNumber, setReservationPcNumber] = useState("");
   const [reservationCustomerId, setReservationCustomerId] = useState("");
+  const [reservationCustomerLoginSearch, setReservationCustomerLoginSearch] = useState("");
   const [reservationDate, setReservationDate] = useState(todayDateInput());
   const [reservationTime, setReservationTime] = useState("18:00");
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -252,6 +253,14 @@ export default function App() {
 
   const zoneById = useMemo(() => new Map(zones.map((zone) => [zone.id, zone])), [zones]);
   useEffect(() => { const timer = setInterval(() => setClockNow(Date.now()), 30000); return () => clearInterval(timer); }, []);
+
+  const reservationCustomerMatches = useMemo(() => {
+    const query = reservationCustomerLoginSearch.trim().toLowerCase();
+    if (!query || reservationCustomerId) return [];
+    return customers
+      .filter((customer) => customer.is_active && (customer.username ?? "").toLowerCase().includes(query))
+      .slice(0, 8);
+  }, [customers, reservationCustomerLoginSearch, reservationCustomerId]);
 
   const filteredCustomers = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -740,7 +749,7 @@ export default function App() {
     setBusy(true); setError("");
     try {
       await api<Reservation>("/reservations", token, { method: "POST", body: JSON.stringify({ pc_id: pc.id, customer_id: customer.id, start_at: startAt.toISOString() }) }, apiBase);
-      setReservationPcNumber(""); setReservationCustomerId("");
+      setReservationPcNumber(""); setReservationCustomerId(""); setReservationCustomerLoginSearch("");
       setReservations(await api<Reservation[]>("/reservations", token, {}, apiBase));
     } catch (e) { setError(e instanceof Error ? e.message : "Bron yaratilmadi"); }
     finally { setBusy(false); }
@@ -982,13 +991,35 @@ export default function App() {
             <Text style={styles.cardTitle}>Yangi bron</Text>
             <Text style={styles.fieldLabel}>PC raqami (1–64)</Text>
             <TextInput style={styles.input} value={reservationPcNumber} onChangeText={setReservationPcNumber} keyboardType="number-pad" placeholder="Masalan: 12" placeholderTextColor="#737d8c" />
-            <Text style={styles.fieldLabel}>Mijoz hisobi</Text>
-            <View style={styles.customerPicker}>
-              {customers.map((customer) => <Pressable key={customer.id} style={[styles.customerChoice, reservationCustomerId === String(customer.id) && styles.selectedButton]} onPress={() => setReservationCustomerId(String(customer.id))}>
-                <Text style={styles.buttonText}>{customer.full_name || customer.username || ("Mijoz #" + customer.id)}</Text>
-                <Text style={styles.muted}>@{customer.username ?? "login yo'q"}</Text>
-              </Pressable>)}
-            </View>
+            <Text style={styles.fieldLabel}>Mijoz loginini kiriting</Text>
+            <TextInput
+              style={styles.input}
+              value={reservationCustomerLoginSearch}
+              onChangeText={(value) => { setReservationCustomerLoginSearch(value); setReservationCustomerId(""); }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="Mijoz loginini yozing..."
+              placeholderTextColor="#737d8c"
+            />
+            {reservationCustomerId ? (() => {
+              const selectedCustomer = customers.find((customer) => customer.id === Number(reservationCustomerId));
+              return <View style={styles.rowCard}>
+                <Text style={styles.status}>TANLANGAN MIJOZ</Text>
+                <Text style={styles.cardTitle}>{selectedCustomer?.full_name || "Mijoz"}</Text>
+                <Text style={styles.muted}>@{selectedCustomer?.username ?? "login mavjud emas"}</Text>
+                <Pressable style={styles.secondaryButton} onPress={() => { setReservationCustomerId(""); setReservationCustomerLoginSearch(""); }}>
+                  <Text style={styles.buttonText}>Boshqa login kiritish</Text>
+                </Pressable>
+              </View>;
+            })() : reservationCustomerLoginSearch.trim().length > 0 ? (
+              <View style={styles.customerPicker}>
+                {reservationCustomerMatches.map((customer) => <Pressable key={customer.id} style={styles.customerChoice} onPress={() => { setReservationCustomerId(String(customer.id)); setReservationCustomerLoginSearch(customer.username ?? ""); }}>
+                  <Text style={styles.buttonText}>@{customer.username}</Text>
+                  <Text style={styles.muted}>{customer.full_name || "Ism kiritilmagan"}</Text>
+                </Pressable>)}
+                {!reservationCustomerMatches.length && <Text style={styles.muted}>Bu login bo'yicha faol mijoz topilmadi.</Text>}
+              </View>
+            ) : <Text style={styles.muted}>Mijoz loginini yozing. Natijalar avtomatik qidiriladi.</Text>}
             <Text style={styles.fieldLabel}>Bron sanasi</Text>
             <TextInput style={styles.input} value={reservationDate} onChangeText={setReservationDate} placeholder="YYYY-MM-DD" placeholderTextColor="#737d8c" />
             <Text style={styles.fieldLabel}>Boshlanish vaqti</Text>
