@@ -249,7 +249,7 @@ test("daytime package is restricted to Main Zone and costs 40k per PC", async ()
   const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tashkent", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
   if (hour < 10 || hour >= 18) return;
   const started = await call("/session-groups", "POST", {
-    pc_ids: [1, 2],
+    pc_ids: [1, 3],
     duration_minutes: 480,
     payment_method: "cash",
     day_package: true,
