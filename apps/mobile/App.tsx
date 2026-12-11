@@ -125,6 +125,8 @@ export default function App() {
   const [sessionPaymentMethod, setSessionPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [sessionStartPaymentMethod, setSessionStartPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [pendingClose, setPendingClose] = useState<{ session: Session; group: boolean } | null>(null);
+  const [pendingTransfer, setPendingTransfer] = useState<Session | null>(null);
+  const [transferTargetPcId, setTransferTargetPcId] = useState<number | null>(null);
   const [closePaymentMethod, setClosePaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [clockNow, setClockNow] = useState(Date.now());
   const [serviceBalanceSource, setServiceBalanceSource] = useState<"paid" | "bonus_first">("bonus_first");
