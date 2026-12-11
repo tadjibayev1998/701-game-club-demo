@@ -125,6 +125,8 @@ export default function App() {
   const [sessionPaymentMethod, setSessionPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [sessionStartPaymentMethod, setSessionStartPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [pendingClose, setPendingClose] = useState<{ session: Session; group: boolean } | null>(null);
+  const [pendingTransfer, setPendingTransfer] = useState<Session | null>(null);
+  const [transferTargetPcId, setTransferTargetPcId] = useState<number | null>(null);
   const [closePaymentMethod, setClosePaymentMethod] = useState<"cash" | "card" | "balance">("cash");
   const [clockNow, setClockNow] = useState(Date.now());
   const [serviceBalanceSource, setServiceBalanceSource] = useState<"paid" | "bonus_first">("bonus_first");
@@ -619,14 +621,14 @@ export default function App() {
     try {
       const scope = `session-group:actor:${user?.id ?? "unknown"}:${[...selectedPcIds].sort((a, b) => a - b).join(",")}:${customerId ?? "walkin"}:${duration}:${paymentMethod}:${mode}`;
       const idempotencyKey = await getIdempotencyKey(scope);
-      const result = await api<{ id: number; group_size: number; complimentary_pc_id: number | null }>(
+      const result = await api<{ id: number; group_size: number; complimentary_pc_id: number | null; complimentary_pc_ids?: number[] }>(
         "/session-groups", token,
         { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
           body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration, payment_method: paymentMethod, balance_source: "bonus_first", day_package: false }) },
         apiBase,
       );
-      const bonusPc = result.complimentary_pc_id ? pcs.find((pc) => pc.id === result.complimentary_pc_id)?.pc_number : null;
-      setError(bonusPc ? `Seans boshlandi. 9+1: PC ${bonusPc} bepul.` : `${result.group_size} ta PC uchun seans boshlandi.`);
+      const bonusPcNumbers = (result.complimentary_pc_ids ?? (result.complimentary_pc_id ? [result.complimentary_pc_id] : [])).map((id) => pcs.find((pc) => pc.id === id)?.pc_number).filter((n): n is number => n !== undefined);
+      setError(bonusPcNumbers.length ? `Seans boshlandi. 9+1: bepul PC ${bonusPcNumbers.join(", ")}.` : `${result.group_size} ta PC uchun seans boshlandi.`);
       await clearIdempotencyKey(scope);
       setSelectedPcIds([]);
       setSessionStartModalOpen(false);
@@ -647,6 +649,20 @@ export default function App() {
       }
       await loadData(token!);
     } catch (e) { setError(e instanceof Error ? e.message : "Seans yopilmadi"); }
+    finally { setBusy(false); }
+  }
+
+  async function handleTransferSession() {
+    if (!pendingTransfer || transferTargetPcId === null) return;
+    setBusy(true); setError("");
+    try {
+      const target = pcs.find((pc) => pc.id === transferTargetPcId);
+      if (!target) throw new Error("Yangi PC tanlanmadi.");
+      await api(`/sessions/${pendingTransfer.id}/transfer`, token, { method: "POST", body: JSON.stringify({ target_pc_id: transferTargetPcId }) }, apiBase);
+      setPendingTransfer(null); setTransferTargetPcId(null);
+      setError(`PC ${target.pc_number} ga kochirildi. Vaqt va hisob saqlandi.`);
+      await loadData(token!);
+    } catch (e) { setError(e instanceof Error ? e.message : "Transfer bajarilmadi"); }
     finally { setBusy(false); }
   }
 
@@ -884,6 +900,7 @@ export default function App() {
                 <Text style={styles.muted}>{session.is_complimentary ? "9+1 bepul PC" : "Faol seans"} · {session.expires_at ? new Date(session.expires_at).toLocaleTimeString() : "Cheklanmagan"}</Text>
                 <View style={styles.buttonRow}>
                   <Pressable style={styles.secondaryButton} onPress={() => handleExtendSession(session)} disabled={busy}><Text style={styles.buttonText}>+60 daqiqa</Text></Pressable>
+                  <Pressable style={styles.secondaryButton} onPress={() => { setPendingTransfer(session); setTransferTargetPcId(null); }} disabled={busy}><Text style={styles.buttonText}>PC joyini almashtirish</Text></Pressable>
                   <Pressable style={styles.secondaryButton} onPress={() => { setServiceSessionId(String(session.id)); setPage("services"); }}><Text style={styles.buttonText}>Usluga yozish</Text></Pressable>
                   <Pressable style={styles.secondaryButton} onPress={() => setPendingClose({ session, group: false })} disabled={busy}><Text style={styles.buttonText}>Yopish</Text></Pressable>
                   {sessions.filter((item) => item.group_id === session.group_id).length > 1 && sessions.find((item) => item.group_id === session.group_id)?.id === session.id &&
@@ -1078,6 +1095,27 @@ export default function App() {
           </View>)}
         </>}
       </ScrollView>
+      <Modal visible={!!pendingTransfer} transparent animationType="fade" onRequestClose={() => setPendingTransfer(null)}>
+        <View style={styles.modalShade}>
+          <View style={styles.modalCard}>
+            <Text style={styles.heading}>Seansni boshqa PC ga ko'chirish</Text>
+            <Text style={styles.muted}>Joriy PC: ${pendingTransfer?.pc_number}. O'ynagan vaqt, tarif hisoblagichi, oldindan to'lov va bar buyurtmalari saqlanadi.</Text>
+            <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ paddingBottom: 8 }}>
+              {pcs.filter((pc) => pc.id !== pendingTransfer?.pc_id && pc.connection_status === "online" && pc.operational_status === "active" && !sessions.some((session) => session.pc_id === pc.id)).map((pc) => {
+                const zone = pc.zone_id ? zoneById.get(pc.zone_id) : null;
+                return <Pressable key={pc.id} style={[styles.rowCard, transferTargetPcId === pc.id && styles.selectedButton]} onPress={() => setTransferTargetPcId(pc.id)}>
+                  <Text style={styles.cardTitle}>PC {String(pc.pc_number).padStart(2, "0")}</Text>
+                  <Text style={styles.muted}>{zone?.name ?? "Zona belgilanmagan"} · {pc.display_name} · Bo'sh</Text>
+                </Pressable>;
+              })}
+            </ScrollView>
+            <View style={styles.buttonRow}>
+              <Pressable style={styles.secondaryButton} onPress={() => setPendingTransfer(null)} disabled={busy}><Text style={styles.buttonText}>Bekor qilish</Text></Pressable>
+              <Pressable style={styles.primaryButton} onPress={() => void handleTransferSession()} disabled={busy || transferTargetPcId === null}><Text style={styles.primaryText}>{busy ? "Ko'chirilmoqda..." : "Seansni ko'chirish"}</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
       <Modal visible={sessionStartModalOpen} transparent animationType="fade" onRequestClose={() => setSessionStartModalOpen(false)}>
         <View style={styles.modalShade}>
           <View style={styles.modalCard}>
@@ -1114,8 +1152,10 @@ export default function App() {
       </Modal>
       <Modal visible={!!pendingClose} transparent animationType="fade" onRequestClose={() => setPendingClose(null)}>
         <View style={styles.modalShade}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, { maxHeight: "94%" }]}>
             <Text style={styles.heading}>{pendingClose?.group ? "Guruh seansini yopish" : "Seansni yopish"}</Text>
+            <Text style={styles.muted}>{pendingClose?.group ? "Barcha PC ma'lumotlarini pastga aylantirib tekshiring." : "Seans ma'lumotlarini tekshiring."}</Text>
+            <ScrollView style={{ maxHeight: "62%", flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 10 }} nestedScrollEnabled>
             {pendingClose && (pendingClose.group ? sessions.filter((item) => item.group_id === pendingClose.session.group_id) : [pendingClose.session]).map((item) => {
               const detail = sessionBreakdown(item);
               const customer = customers.find((entry) => entry.id === item.customer_id);
@@ -1129,6 +1169,7 @@ export default function App() {
                 <Text style={styles.balance}>PC jami: {money(detail.total)}</Text>
               </View>;
             })}
+            </ScrollView>
             <View style={styles.rowCard}>
               <Text style={styles.cardTitle}>To'lov usuli</Text>
               <View style={styles.buttonRow}>
