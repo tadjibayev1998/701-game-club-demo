@@ -1310,16 +1310,40 @@ export default function App() {
             <Text style={styles.heading}>{pendingClose?.group ? "Guruh seansini yopish" : "Seansni yopish"}</Text>
             <Text style={styles.muted}>{pendingClose?.group ? "Barcha PC ma'lumotlarini pastga aylantirib tekshiring." : "Seans ma'lumotlarini tekshiring."}</Text>
             <ScrollView style={{ maxHeight: "62%", flexGrow: 0 }} contentContainerStyle={{ paddingBottom: 10 }} nestedScrollEnabled>
-            {pendingClose && (pendingClose.group ? sessions.filter((item) => item.group_id === pendingClose.session.group_id) : [pendingClose.session]).map((item) => {
+            {pendingClose && (pendingClose.group ? sessions.filter((item) => item.group_id === pendingClose.session.group_id) : [pendingClose.session]).sort((a, b) => a.pc_number - b.pc_number).map((item) => {
               const detail = sessionBreakdown(item);
               const customer = customers.find((entry) => entry.id === item.customer_id);
-              return <View key={item.id} style={{ marginTop: 10 }}>
-                <Text style={styles.cardTitle}>PC {item.pc_number} {item.is_complimentary ? "· 9+1 bepul" : ""}</Text>
-                <Text style={styles.muted}>Mijoz: {customer?.full_name ?? "Walk-in"} · ID: {item.customer_id ?? "—"}</Text>
-                <Text style={styles.muted}>Yoqilgan: {new Date(item.started_at).toLocaleString()} · Yopilmoqda: {new Date(clockNow).toLocaleString()}</Text>
-                <View style={styles.closeTimeHighlight}><Text style={styles.closeSectionLabel}>O'YNALGAN VAQT</Text><Text style={styles.closeTimeValue}>{Math.floor(detail.elapsedMinutes / 60)} soat {detail.elapsedMinutes % 60} daqiqa</Text></View>
-                <Text style={styles.closeSecondary}>Oldindan to'langan: {money(detail.prepaid)} · Qo'shimcha o'yin haqi: {money(detail.gameAmount)}</Text>
-                <View style={styles.closeBarHighlight}><Text style={styles.closeSectionLabel}>BAR BUYURTMALARI</Text><Text style={styles.closeBarItems}>{(item.service_items ?? []).map((line) => line.name + " ×" + line.quantity + " — " + money(line.total)).join("; ") || "Buyurtma yo'q"}</Text><Text style={styles.closeBarTotal}>Bar jami: {money((item.service_items ?? []).reduce((sum, line) => sum + line.total, 0))}</Text></View>
+              const pc = pcs.find((entry) => entry.id === item.pc_id);
+              const zone = pc?.zone_id ? zoneById.get(pc.zone_id) : null;
+              return <View key={item.id} style={styles.closePcCard}>
+                <View style={styles.closePcHeader}>
+                  <View style={styles.closePcNumber}><Text style={styles.closePcNumberText}>PC {String(item.pc_number).padStart(2, "0")}</Text></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.closePcZone}>{zone?.name ?? "Zona"}</Text>
+                    {item.is_complimentary && <Text style={styles.closePcFree}>9+1 BEPUL PC</Text>}
+                  </View>
+                </View>
+                <View style={styles.closeInfoSection}>
+                  <Text style={styles.closeInfoLabel}>MIJOZ</Text>
+                  <Text style={styles.closeInfoValue}>{customer?.full_name ?? "Walk-in"}</Text>
+                  <Text style={styles.closeInfoMeta}>Mijoz ID: {item.customer_id ?? "—"}</Text>
+                </View>
+                <View style={styles.closeInfoSection}>
+                  <Text style={styles.closeInfoLabel}>SEANS VAQTI</Text>
+                  <Text style={styles.closeInfoValue}>Yoqilgan: {new Date(item.started_at).toLocaleString()}</Text>
+                  <Text style={styles.closeInfoMeta}>Yopilmoqda: {new Date(clockNow).toLocaleString()}</Text>
+                  <View style={styles.closeTimeHighlight}><Text style={styles.closeSectionLabel}>O'YNALGAN VAQT</Text><Text style={styles.closeTimeValue}>{Math.floor(detail.elapsedMinutes / 60)} soat {detail.elapsedMinutes % 60} daqiqa</Text></View>
+                </View>
+                <View style={styles.closeInfoSection}>
+                  <Text style={styles.closeInfoLabel}>O'YIN TO'LOVI</Text>
+                  <View style={styles.closeMoneyRow}><Text style={styles.closeInfoMeta}>Oldindan to'langan</Text><Text style={styles.closeInfoValue}>{money(detail.prepaid)}</Text></View>
+                  <View style={styles.closeMoneyRow}><Text style={styles.closeInfoMeta}>Qo'shimcha o'yin haqi</Text><Text style={styles.closeInfoValue}>{money(detail.gameAmount)}</Text></View>
+                </View>
+                <View style={styles.closeBarHighlight}>
+                  <Text style={styles.closeSectionLabel}>BAR BUYURTMALARI</Text>
+                  <Text style={styles.closeBarItems}>{(item.service_items ?? []).map((line) => line.name + " ×" + line.quantity + " — " + money(line.total)).join("; ") || "Buyurtma yo'q"}</Text>
+                  <Text style={styles.closeBarTotal}>Bar jami: {money((item.service_items ?? []).reduce((sum, line) => sum + line.total, 0))}</Text>
+                </View>
                 <View style={styles.closePcTotal}><Text style={styles.closePcTotalLabel}>USHBU PC JAMI</Text><Text style={styles.closePcTotalValue}>{money(detail.total)}</Text></View>
               </View>;
             })}
@@ -1361,6 +1385,17 @@ const styles = StyleSheet.create({
   activeSessionTotals: { backgroundColor: "#242b36", borderRadius: 8, padding: 9, marginTop: 8, gap: 5 },
   activeGameAmount: { color: "#c6d0dc", fontSize: 13, fontWeight: "700" },
   activeTotalAmount: { color: "#ffd65a", fontSize: 17, fontWeight: "900" },
+  closePcCard: { backgroundColor: "#171e28", borderColor: "#3a4656", borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 12, gap: 9 },
+  closePcHeader: { flexDirection: "row", alignItems: "center", gap: 11, paddingBottom: 9, borderBottomColor: "#394555", borderBottomWidth: 1 },
+  closePcNumber: { backgroundColor: "#3a3012", borderColor: "#e8c82f", borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 9 },
+  closePcNumberText: { color: "#ffe16a", fontSize: 20, fontWeight: "900", letterSpacing: 0.5 },
+  closePcZone: { color: "#d9e1eb", fontSize: 14, fontWeight: "800" },
+  closePcFree: { color: "#55d6a5", fontSize: 10, fontWeight: "900", marginTop: 3, letterSpacing: 0.8 },
+  closeInfoSection: { backgroundColor: "#202832", borderRadius: 8, padding: 9, gap: 4 },
+  closeInfoLabel: { color: "#a9b7c8", fontSize: 10, fontWeight: "900", letterSpacing: 1, marginBottom: 2 },
+  closeInfoValue: { color: "#f3f5f8", fontSize: 13, fontWeight: "800" },
+  closeInfoMeta: { color: "#aab4c2", fontSize: 12 },
+  closeMoneyRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   closeTimeHighlight: { backgroundColor: "#142b40", borderColor: "#2878ad", borderWidth: 1, borderRadius: 8, padding: 10, marginTop: 8 },
   closeSectionLabel: { color: "#76c7ff", fontSize: 10, fontWeight: "900", letterSpacing: 1 },
   closeTimeValue: { color: "#e8f5ff", fontSize: 17, fontWeight: "900", marginTop: 4 },
