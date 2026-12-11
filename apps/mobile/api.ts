@@ -182,7 +182,7 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     if (selectedPcs.some((pc) => !pc || pc.connection_status !== "online" || pc.operational_status !== "active" || demoState.sessions.some((session) => session.pc_id === pc!.id))) {
       throw new Error("Tanlangan PC mavjud emas, band yoki hozir ishlatib bo'lmaydi.");
     }
-    const complimentaryPcId = pcIds.length === 10 ? pcIds[9] : null;
+    const complimentaryPcId = pcIds.length === 10 ? pcIds[Math.floor(Math.random() * pcIds.length)] : null;
     const duration = Number(body.duration_minutes ?? 60);
     const startTime = new Date();
     const endTime = new Date(startTime.getTime() + duration * 60000);
