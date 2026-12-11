@@ -136,16 +136,15 @@ export default function App() {
   const idempotencyCache = useRef<Record<string, string>>({});
 
   const loadData = useCallback(async (authToken: string) => {
-    const [zoneData, pcData, sessionData, shiftData, rateData, customerData, tierData] = await Promise.all([
+    const [zoneData, pcData, sessionData, shiftData, rateData, customerData] = await Promise.all([
       api<Zone[]>("/venue/zones", authToken, {}, apiBase),
       api<PC[]>("/venue/pcs", authToken, {}, apiBase),
       api<Session[]>("/sessions/active", authToken, {}, apiBase),
       api<Shift | null>("/cashier-shifts/current", authToken, {}, apiBase),
       api<ZoneHourlyRate[]>("/venue/zone-rates", authToken, {}, apiBase),
       api<Customer[]>("/customers", authToken, {}, apiBase),
-      api<TopUpTier[]>("/customers/top-up-tiers", authToken, {}, apiBase),
     ]);
-    setZones(zoneData); setPcs(pcData); setSessions(sessionData); setShift(shiftData); setZoneRates(rateData); setCustomers(customerData); setTopUpTiers(tierData);
+    setZones(zoneData); setPcs(pcData); setSessions(sessionData); setShift(shiftData); setZoneRates(rateData); setCustomers(customerData);
   }, [apiBase]);
 
   const loadCustomers = useCallback(async () => {
