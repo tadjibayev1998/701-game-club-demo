@@ -119,6 +119,8 @@ export default function App() {
   const [sessionDuration, setSessionDuration] = useState("60");
   const [sessionCustomerId, setSessionCustomerId] = useState("");
   const [sessionPaymentMethod, setSessionPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
+  const [sessionStartPaymentMethod, setSessionStartPaymentMethod] = useState<"cash" | "card" | "balance">("cash");
+  const [serviceBalanceSource, setServiceBalanceSource] = useState<"paid" | "bonus_first">("paid");
   const [selectedPcIds, setSelectedPcIds] = useState<number[]>([]);
   const [page, setPage] = useState<Page>("overview");
   const [search, setSearch] = useState("");
@@ -491,6 +493,7 @@ export default function App() {
             customer_id: customerId,
             pc_session_id: sessionId,
             payment_method: servicePaymentMethod,
+            balance_source: serviceBalanceSource,
           }) },
         apiBase,
       );
@@ -603,11 +606,11 @@ export default function App() {
       const result = await api<{ id: number; group_size: number; complimentary_pc_id: number | null }>(
         "/session-groups", token,
         { method: "POST", headers: { "Idempotency-Key": idempotencyKey },
-          body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration }) },
+          body: JSON.stringify({ pc_ids: [...selectedPcIds].sort((a, b) => a - b), customer_id: customerId, duration_minutes: duration, payment_method: sessionStartPaymentMethod, balance_source: "paid" }) },
         apiBase,
       );
       const bonusPc = result.complimentary_pc_id ? pcs.find((pc) => pc.id === result.complimentary_pc_id)?.pc_number : null;
-      Alert.alert("Seans boshlandi", bonusPc ? `9+1: PC ${bonusPc} bepul tanlandi.` : `${result.group_size} ta PC uchun seans ochildi.`);
+      setError(bonusPc ? `Seans boshlandi. 9+1: PC ${bonusPc} bepul.` : `${result.group_size} ta PC uchun seans boshlandi.`);
       await clearIdempotencyKey(scope);
       setSelectedPcIds([]);
       await loadData(token!);
@@ -659,7 +662,7 @@ export default function App() {
           body: JSON.stringify({ paid_amount: amount, payment_method: topUpMethod }) },
         apiBase,
       );
-      Alert.alert("To'lov qabul qilindi", `Chek: ${money(result.receipt_amount)} · Bonus: ${money(result.bonus_granted)}`);
+      setError(`To'lov qabul qilindi. Chek: ${money(result.receipt_amount)} · Bonus: ${money(result.bonus_granted)}.`);
       await clearIdempotencyKey(scope);
       await loadCustomers();
     } catch (e) { setError(e instanceof Error ? e.message : "Balans to'ldirilmadi"); }
@@ -685,7 +688,7 @@ export default function App() {
         body: JSON.stringify({ customer_type: customerType }),
       }, apiBase);
       await loadCustomers();
-      Alert.alert("Saqlandi", `${customer.full_name} mijoz turi ${customerType === "vip" ? "VIP" : "Oddiy"} qilib o'zgartirildi.`);
+      setError(`${customer.full_name} mijoz turi ${customerType === "vip" ? "VIP" : "Oddiy"} qilib o'zgartirildi.`);
     } catch (e) { setError(e instanceof Error ? e.message : "Mijoz turini o'zgartirib bo'lmadi"); }
     finally { setBusy(false); }
   }
@@ -802,6 +805,12 @@ export default function App() {
             <TextInput style={styles.input} value={sessionDuration} onChangeText={setSessionDuration} keyboardType="numeric" />
             <Text style={styles.muted}>Mijoz ID (ixtiyoriy)</Text>
             <TextInput style={styles.input} value={sessionCustomerId} onChangeText={setSessionCustomerId} keyboardType="numeric" placeholder="Mijoz ID" placeholderTextColor="#737d8c" />
+            <Text style={styles.muted}>Seans uchun to'lov usuli</Text>
+            <View style={styles.buttonRow}>
+              <Pressable style={[styles.secondaryButton, sessionStartPaymentMethod === "cash" && styles.selectedButton]} onPress={() => setSessionStartPaymentMethod("cash")}><Text style={styles.buttonText}>Naqd</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, sessionStartPaymentMethod === "card" && styles.selectedButton]} onPress={() => setSessionStartPaymentMethod("card")}><Text style={styles.buttonText}>Karta</Text></Pressable>
+              <Pressable style={[styles.secondaryButton, sessionStartPaymentMethod === "balance" && styles.selectedButton]} onPress={() => setSessionStartPaymentMethod("balance")}><Text style={styles.buttonText}>Asosiy balans</Text></Pressable>
+            </View>
             <Text style={styles.muted}>Yopishda hisob-kitob usuli</Text>
             <View style={styles.buttonRow}>
               <Pressable style={[styles.secondaryButton, sessionPaymentMethod === "cash" && styles.selectedButton]} onPress={() => setSessionPaymentMethod("cash")}><Text style={styles.buttonText}>Naqd</Text></Pressable>
@@ -815,12 +824,13 @@ export default function App() {
             const zone = pc.zone_id ? zoneById.get(pc.zone_id) : null;
             const session = sessions.find((item) => item.pc_id === pc.id);
             return <View key={pc.id} style={styles.rowCard}>
-              <View style={styles.rowBetween}><Text style={styles.cardTitle}>PC {String(pc.pc_number).padStart(2, "0")}</Text><Text style={styles.status}>{session ? "BAND" : pc.connection_status === "online" ? "BO'SH" : "OFFLINE"}</Text></View>
+              <View style={styles.rowBetween}><Text style={styles.cardTitle}>PC {String(pc.pc_number).padStart(2, "0")}</Text><Text style={styles.status}>{session ? "BAND" : pc.connection_status !== "online" ? "OFFLINE" : pc.operational_status === "locked" ? "BLOKLANGAN" : "BO'SH"}</Text></View>
               <Text style={styles.muted}>{zone?.name ?? "Zona belgilanmagan"} · {pc.display_name}</Text>
               {session ? <>
                 <Text style={styles.muted}>{session.is_complimentary ? "9+1 bepul PC" : "Faol seans"} · {session.expires_at ? new Date(session.expires_at).toLocaleTimeString() : "Cheklanmagan"}</Text>
                 <View style={styles.buttonRow}>
                   <Pressable style={styles.secondaryButton} onPress={() => handleExtendSession(session)} disabled={busy}><Text style={styles.buttonText}>+60 daqiqa</Text></Pressable>
+                  <Pressable style={styles.secondaryButton} onPress={() => { setServiceSessionId(String(session.id)); setPage("services"); }}><Text style={styles.buttonText}>Usluga yozish</Text></Pressable>
                   <Pressable style={styles.secondaryButton} onPress={() => handleCloseSession(session)} disabled={busy}><Text style={styles.buttonText}>Yopish</Text></Pressable>
                   {sessions.filter((item) => item.group_id === session.group_id).length > 1 && sessions.find((item) => item.group_id === session.group_id)?.id === session.id &&
                     <Pressable style={styles.secondaryButton} onPress={() => handleCloseSession(session, true)} disabled={busy}><Text style={styles.buttonText}>Guruhni yopish</Text></Pressable>}
@@ -829,7 +839,8 @@ export default function App() {
                 <Pressable style={[styles.secondaryButton, selectedPcIds.includes(pc.id) && styles.selectedButton]} onPress={() => setSelectedPcIds((current) => current.includes(pc.id) ? current.filter((id) => id !== pc.id) : current.length < 10 ? [...current, pc.id] : current)} disabled={busy || !shift || pc.connection_status !== "online" || pc.operational_status !== "active"}>
                   <Text style={styles.buttonText}>{selectedPcIds.includes(pc.id) ? "Tanlovdan olish" : "Seans uchun tanlash"}</Text>
                 </Pressable>
-                {canManagePC && <Pressable style={styles.secondaryButton} onPress={() => handlePcCommand(pc, "wake")} disabled={busy}><Text style={styles.buttonText}>Wake</Text></Pressable>}
+                {canManagePC && pc.connection_status !== "online" && <Pressable style={styles.secondaryButton} onPress={() => handlePcCommand(pc, "wake")} disabled={busy}><Text style={styles.buttonText}>Wake</Text></Pressable>}
+                {canManagePC && pc.operational_status === "locked" && <Pressable style={styles.secondaryButton} onPress={() => handlePcCommand(pc, "unlock")} disabled={busy}><Text style={styles.buttonText}>Ochish</Text></Pressable>}
               </View>}
               {canManagePC && <View style={styles.buttonRow}>
                 <Pressable style={styles.secondaryButton} onPress={() => handlePcCommand(pc, "lock")} disabled={busy}><Text style={styles.buttonText}>Bloklash</Text></Pressable>
