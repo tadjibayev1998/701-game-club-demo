@@ -266,8 +266,13 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     return { id: groupId, group_size: pcIds.length, complimentary_pc_id: complimentaryPcId, total_amount: totalAmount } as T;
   }
   if (cleanPath.match(/^\/session-groups\/\d+\/close$/)) {
-    const id = Number(cleanPath.split("/")[2]); demoState.sessions = demoState.sessions.filter((item) => item.group_id !== id);
-    log("session_group.close", "session_group", id); return { ok: true } as T;
+    const id = Number(cleanPath.split("/")[2]);
+    const group = demoState.sessions.filter((item) => item.group_id === id);
+    const paymentMethod = body.payment_method ?? "cash";
+    const total = group.reduce((sum, session) => sum + (session.is_complimentary ? 0 : calculateSessionAmount(session, new Date(now))), 0);
+    settleSessionPayment(paymentMethod, body.customer_id ?? group.find((item) => item.customer_id)?.customer_id, total);
+    demoState.sessions = demoState.sessions.filter((item) => item.group_id !== id);
+    log("session_group.close", "session_group", id); return { ok: true, total_amount: total } as T;
   }
   const sessionMatch = cleanPath.match(/^\/sessions\/(\d+)\/(close|extend)$/);
   if (sessionMatch) {
