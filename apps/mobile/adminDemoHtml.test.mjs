@@ -27,7 +27,7 @@ test("mobile bundle preserves the approved 64-PC interactive floor map", () => {
 test("mobile bundle includes responsive layout and shift modal", () => {
   assert.match(ADMIN_DEMO_HTML, /@media\(max-width:700px\)\{\.app\{grid-template-columns:1fr\}/);
   assert.match(ADMIN_DEMO_HTML, /@media\(max-width:760px\)/);
-  assert.match(ADMIN_DEMO_HTML, /\.map-image-stage\{min-width:0!important/);
+  assert.match(ADMIN_DEMO_HTML, /\.map-image-stage\{width:760px;min-width:760px/);\n  assert.match(ADMIN_DEMO_HTML, /touch-action:pan-x/);\n  assert.match(ADMIN_DEMO_HTML, /function beginMapDrag\\(/);
   assert.match(ADMIN_DEMO_HTML, /id="cashierShiftModal"/);
   assert.match(ADMIN_DEMO_HTML, /function startCashierShift\(/);
   assert.match(ADMIN_DEMO_HTML, /function closeCashierShift\(/);
