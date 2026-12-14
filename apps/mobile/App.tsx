@@ -10,7 +10,7 @@ export default function App() {
     <SafeAreaView style={styles.root}>
       <StatusBar barStyle="light-content" backgroundColor="#0d0f12" />
       <WebView
-        source={{ html: ADMIN_DEMO_HTML, baseUrl: "https://701-game-club-demo.local/" }}
+        source={{ html: ADMIN_DEMO_HTML, baseUrl: "https://tadjibayev1998.github.io/701-game-club-demo/" }}
         originWhitelist={["*"]}
         javaScriptEnabled
         domStorageEnabled
