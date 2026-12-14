@@ -201,7 +201,7 @@ export default function App() {
   }, [token, apiBase]);
 
   const loadExpenses = useCallback(async () => {
-    if (!token || !user || !["admin", "manager"].includes(user.role)) return;
+    if (!token || !user || !["admin", "super_admin"].includes(user.role)) return;
     setExpenses(await api<ExpenseRecord[]>("/finance/expenses", token, {}, apiBase));
   }, [token, apiBase, user]);
 
