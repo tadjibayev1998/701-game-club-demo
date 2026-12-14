@@ -29,7 +29,7 @@ test("mobile bundle includes responsive layout and shift modal", () => {
   assert.match(ADMIN_DEMO_HTML, /@media\(max-width:760px\)/);
   assert.match(ADMIN_DEMO_HTML, /\.map-image-stage\{width:760px;min-width:760px/);
   assert.match(ADMIN_DEMO_HTML, /touch-action:pan-x/);
-  assert.match(ADMIN_DEMO_HTML, /function beginMapDrag\\(/);
+  assert.match(ADMIN_DEMO_HTML, /function beginMapDrag\(/);
   assert.match(ADMIN_DEMO_HTML, /id="cashierShiftModal"/);
   assert.match(ADMIN_DEMO_HTML, /function startCashierShift\(/);
   assert.match(ADMIN_DEMO_HTML, /function closeCashierShift\(/);
