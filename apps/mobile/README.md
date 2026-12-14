@@ -1,34 +1,35 @@
-# 701 Game Club — Mobile Demo
+# 701 Game Club — Mobile Admin Demo
 
-Bu papka 701 Game Club boshqaruv ilovasining ko‘rib chiqish uchun mo‘ljallangan demo nusxasidir.
+Bu mobil demo tasdiqlangan 701 Admin Panel DEMO interfeysining to‘liq nusxasini ishlatadi. Admin demo manbasi tadjibayev1998/701-game-club-admin-demo/apps/admin-demo/index.html va auth-api.js fayllaridan olinib, adminDemoHtml.ts ichiga joylangan. Mobil ilova bu interfeysni iOS/Android WebView ichida ochadi; web demo esa xuddi shu HTML'ni iframe orqali ko‘rsatadi.
 
-## Demo rejimi
+## Kirish
+- Admin: login yusuf, parol 0701demo
+- Super Admin: login caesar, parol 12701demo
 
-Ilovani ochib, kirish ekranidagi **Demo rejimida ko‘rish** tugmasini bosing. Demo 64 ta namunaviy PC va to‘rtta zonani (Main 165Hz, Top 320Hz, Pro 420Hz, Elite 500Hz), shuningdek namunaviy mijozlar, seanslar, kassir smenasi, mahsulotlar, tariflar va moliyaviy yozuvlarni yaratadi.
+Bu ochiq demo loginlari faqat sinov uchun. Haqiqiy mijoz yoki maxfiy ma’lumot kiritmang.
 
-- Demo klub serveriga ulanmaydi va Admin PC talab qilmaydi.
-- Mijozlar va moliyaviy ma’lumotlar sun’iy namunalardir; haqiqiy mijoz yoki hisob yozuvlari mavjud emas.
-- PC lock/unlock, restart, shutdown va Wake buyruqlari faqat simulyatsiya qilinadi; haqiqiy kompyuterlarga ta’sir qilmaydi.
-- Demo amallari xotirada bajariladi. Sahifa yangilanganda yoki ilova qayta ishga tushganda boshlang‘ich holat tiklanadi.
-- Demo ishlab chiqarish muhitida foydalanish yoki real API/PC boshqaruvini tasdiqlash uchun mo‘ljallanmagan.
+## Admin panel bilan bir xil bo‘lgan bo‘limlar
+1. Boshqaruv paneli va 64 ta interaktiv PC xaritasi
+2. Seanslar
+3. Bronlar
+4. Mijozlar CRM
+5. Kassa va smena boshqaruvi
+6. Bar va ombor
+7. Moliya va hisobotlar
+8. IP va MAC manzillar
+9. Tizim sozlamalari
+10. Super Admin markazi, xodimlar, ruxsatlar va audit
 
-## Tekshiruv ro‘yxati
+Login/parol formasi, demo hisoblarni to‘ldirish tugmalari, PC hotspot koordinatalari, boshqaruv modallari va Admin/Super Admin ruxsat tekshiruvlari tasdiqlangan admin demo manbasidan birga ko‘chirilgan. Telefon ekranida admin demo CSS qoidalari menyuni gorizontal suriladigan navigatsiyaga, jadvallarni gorizontal ko‘rishga, xaritani esa surib ko‘rishga moslaydi.
 
-1. Dashboardda 64 ta PC va to‘rtta zona ko‘rsatilishini tekshiring.
-2. Overview, PC, Customers, Sales, Tariffs, Team va Finance bo‘limlarini oching.
-3. Kassir smenasini yoping va yangisini oching.
-4. 1, 5 va 10 ta PC bilan guruh seansini boshlang; 10 talikda bitta PC bepul belgilanishini tekshiring.
-5. PC buyruqlarining simulyatsiyasini sinang.
-6. Mijoz yarating, turini o‘zgartiring va balansini to‘ldiring.
-7. Mahsulot savdosi, omborga kirim, qoldiq tuzatish va arxivlashni sinang.
-8. Bepul PC seansiga qo‘shimcha xizmat sotishga urining; demo buni rad etishi kerak.
-9. Xarajat qo‘shing, moliyaviy hisobot va audit ro‘yxatini ko‘ring.
-10. Demo reset orqali boshlang‘ich namunaviy holatni tiklang.
+## Demo cheklovlari
+- Ma’lumotlar demo JavaScript xotirasida yuritiladi; bu haqiqiy API yoki klub bazasi emas.
+- PC yoqish/o‘chirish, restart, bloklash va boshqa apparat buyruqlari demo simulyatsiyasidir.
+- 3D xarita rasmi internetdagi mavjud tasdiqlangan rasm manbasidan yuklanadi; 64 ta PC interaktiv hotspotlari HTML ichida mavjud.
+- Native iOS/Android signed build va jismoniy qurilma sinovlari alohida bajarilishi kerak.
 
-## Lokal ishga tushirish
-
-Node.js 20+ talab qilinadi.
-
+## Lokal tekshiruv
+Node.js 20+:
 ```bash
 npm install
 npm test
@@ -36,6 +37,5 @@ npm run typecheck
 npm run export:web
 ```
 
-## Cheklov
-
-Bu mustaqil frontend demo. Real klub API, haqiqiy to‘lovlar, real kassir hisob-kitobi, real PC agentlari, server xavfsizligi va native iOS/Android signed build tekshiruvlari ushbu demoga kirmaydi.
+## Admin demo manbasini yangilash
+Admin demo tasdiqlangan o‘zgarishlari apps/mobile/adminDemoHtml.ts ga to‘liq HTML + auth skript sifatida sinxronlanishi kerak. 701-game-club-admin-demo repository bu mobil moslashtirish jarayonida o‘zgartirilmaydi.
