@@ -7,9 +7,8 @@ test("mobile bundle contains the complete admin login and role entry", () => {
   assert.match(ADMIN_DEMO_HTML, /id="loginUsername"/);
   assert.match(ADMIN_DEMO_HTML, /id="loginPassword"/);
   assert.match(ADMIN_DEMO_HTML, /function loginDemo\(\)/);
-  assert.match(ADMIN_DEMO_HTML, /fillDemoCredentials\('admin'\)/);
-  assert.match(ADMIN_DEMO_HTML, /fillDemoCredentials\('superadmin'\)/);
   assert.match(ADMIN_DEMO_HTML, /window\.findDemoStaff/);
+  assert.doesNotMatch(ADMIN_DEMO_HTML, /VAQTINCHALIK DEMO LOGINLARI|Login: <strong>yusuf|Parol: <strong>0701demo|Login: <strong>caesar|Parol: <strong>12701demo/);
 });
 
 test("mobile bundle contains all approved admin sections", () => {
@@ -27,7 +26,8 @@ test("mobile bundle preserves the approved 64-PC interactive floor map", () => {
 
 test("mobile bundle includes responsive layout and shift modal", () => {
   assert.match(ADMIN_DEMO_HTML, /@media\(max-width:700px\)\{\.app\{grid-template-columns:1fr\}/);
-  assert.match(ADMIN_DEMO_HTML, /@media\(max-width:760px\)\{\.map-image-stage\{min-width:760px\}/);
+  assert.match(ADMIN_DEMO_HTML, /@media\(max-width:760px\)/);
+  assert.match(ADMIN_DEMO_HTML, /\.map-image-stage\{min-width:0!important/);
   assert.match(ADMIN_DEMO_HTML, /id="cashierShiftModal"/);
   assert.match(ADMIN_DEMO_HTML, /function startCashierShift\(/);
   assert.match(ADMIN_DEMO_HTML, /function closeCashierShift\(/);
