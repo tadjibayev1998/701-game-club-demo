@@ -59,7 +59,7 @@ const demoSeed = (): DemoState => {
   ];
   return {
     zones, pcs, sessions, reservations: [], customers, customerLogins: customers.map((customer) => customer.username), products,
-    shift: { id: 1, status: "open", opening_cash: 500000, expected_cash: 185000, expected_card: 240000, actual_cash: null, actual_card: null },
+    shift: { id: 1, status: "open", opening_cash: 0, expected_cash: 185000, expected_card: 240000, actual_cash: null, actual_card: null },
     nextId: { customer: 5, session: 10, reservation: 1, product: 5, expense: 4, staff: 4, rate: 17 },
     rates: zones.flatMap((zone) => [
       { id: zone.id * 10 + 1, zone_id: zone.id, period_code: "day", period_name: "10:00–18:00", hourly_rate: [10000, 15000, 20000, 25000][zone.id - 1], currency: "UZS", is_active: true },
@@ -83,9 +83,8 @@ const demoSeed = (): DemoState => {
       { id: 3, category: "other", description: "Tozalash vositalari", amount: 95000, payment_method: "cash", created_at: new Date(now - 259200000).toISOString() },
     ],
     staff: [
-      { id: 1, username: "admin", full_name: "Club Administrator", role: "admin", is_active: true, created_at: new Date(now - 8640000000).toISOString() },
-      { id: 2, username: "manager", full_name: "Sardor Manager", role: "manager", is_active: true, created_at: new Date(now - 6048000000).toISOString() },
-      { id: 3, username: "cashier", full_name: "Dilshod Kassir", role: "cashier", is_active: true, created_at: new Date(now - 2592000000).toISOString() },
+      { id: 1, username: "yusuf", full_name: "Yusuf", role: "admin", is_active: true, created_at: new Date(now - 8640000000).toISOString() },
+      { id: 2, username: "caesar", full_name: "Caesar", role: "super_admin", is_active: true, created_at: new Date(now - 6048000000).toISOString() },
     ],
     audit: [] as DemoRecord[],
   };
@@ -269,7 +268,7 @@ function demoRequest<T>(path: string, init: RequestInit = {}): T {
     log("service.sale", "sale"); return { total_amount: total, deferred_to_session_close: Boolean(linkedSession), replayed: false } as T;
   }
   if (cleanPath === "/cashier-shifts" && method === "POST") {
-    demoState.shift = { id: 1, status: "open", opening_cash: Number(body.opening_cash ?? 0), expected_cash: 0, expected_card: 0, actual_cash: null, actual_card: null };
+    demoState.shift = { id: 1, status: "open", opening_cash: 0, expected_cash: 0, expected_card: 0, actual_cash: null, actual_card: null };
     log("shift.open", "cashier_shift", 1); return demoState.shift as T;
   }
   if (cleanPath.match(/^\/cashier-shifts\/\d+\/close$/)) {

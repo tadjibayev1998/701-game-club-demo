@@ -24,9 +24,9 @@ test("cashier shift can close and reopen", async () => {
   assert.equal(initial.status, "open");
   await call(`/cashier-shifts/${initial.id}/close`, "POST", { actual_cash: 500000, actual_card: 240000 });
   assert.equal(await call("/cashier-shifts/current"), null);
-  const reopened = await call("/cashier-shifts", "POST", { opening_cash: 200000 });
+  const reopened = await call("/cashier-shifts", "POST", {});
   assert.equal(reopened.status, "open");
-  assert.equal(reopened.opening_cash, 200000);
+  assert.equal(reopened.opening_cash, 0);
 });
 
 test("10-PC session marks exactly one complimentary PC", async () => {

@@ -99,7 +99,7 @@ export default function App() {
   const [staffUsername, setStaffUsername] = useState("");
   const [staffFullName, setStaffFullName] = useState("");
   const [staffPassword, setStaffPassword] = useState("");
-  const [staffRole, setStaffRole] = useState<"admin" | "manager" | "cashier">("cashier");
+  const [staffRole, setStaffRole] = useState<"admin">("admin");
   const [tariffEdits, setTariffEdits] = useState<Record<number, string>>({});
   const [productName, setProductName] = useState("");
   const [productCategory, setProductCategory] = useState<"drink" | "sweet">("drink");
@@ -117,7 +117,6 @@ export default function App() {
   const [expenseDescription, setExpenseDescription] = useState("");
   const [expenseAmount, setExpenseAmount] = useState("");
   const [expensePaymentMethod, setExpensePaymentMethod] = useState<"cash" | "card">("cash");
-  const [openingCash, setOpeningCash] = useState("0");
   const [actualCash, setActualCash] = useState("");
   const [actualCard, setActualCard] = useState("");
   const [discrepancyReason, setDiscrepancyReason] = useState("");
@@ -177,7 +176,7 @@ export default function App() {
   }, [token, apiBase]);
 
   const loadTeam = useCallback(async () => {
-    if (!token || !user || !["admin", "manager"].includes(user.role)) return;
+    if (!token || !user || user.role !== "super_admin") return;
     const [staffData, auditData] = await Promise.all([
       api<StaffUser[]>("/auth/users", token, {}, apiBase),
       api<AuditEntry[]>("/auth/audit?limit=50", token, {}, apiBase),
@@ -202,7 +201,7 @@ export default function App() {
   }, [token, apiBase]);
 
   const loadExpenses = useCallback(async () => {
-    if (!token || !user || !["admin", "manager"].includes(user.role)) return;
+    if (!token || !user || !["admin", "super_admin"].includes(user.role)) return;
     setExpenses(await api<ExpenseRecord[]>("/finance/expenses", token, {}, apiBase));
   }, [token, apiBase, user]);
 
@@ -246,8 +245,8 @@ export default function App() {
   useEffect(() => {
     if (page === "customers") loadCustomers().catch((e) => setError(e.message));
     if (page === "services") { loadProducts().catch((e) => setError(e.message)); loadCustomers().catch((e) => setError(e.message)); }
-    if (page === "tariffs" && user?.role === "admin") loadZoneRates().catch((e) => setError(e.message));
-    if (page === "team" && user && ["admin", "manager"].includes(user.role)) loadTeam().catch((e) => setError(e.message));
+    if (page === "tariffs" && user?.role === "super_admin") loadZoneRates().catch((e) => setError(e.message));
+    if (page === "team" && user?.role === "super_admin") loadTeam().catch((e) => setError(e.message));
     if (page === "finance") {
       loadReport().catch((e) => setError(e.message));
       loadExpenses().catch((e) => setError(e.message));
@@ -279,7 +278,7 @@ export default function App() {
     );
   }, [customers, search]);
 
-  function handleDemoLogin() {
+  function handleDemoLogin(role: "admin" | "super_admin" = "admin") {
     void deleteStoredValue("701_staff_token");
     resetDemoData();
     setError("");
@@ -293,7 +292,7 @@ export default function App() {
     setZoneRates([]);
     setReport(null);
     setToken("701-DEMO");
-    setUser({ id: 1, username: "demo-admin", full_name: "Demo Administrator", role: "admin" });
+    setUser(role === "super_admin" ? { id: 2, username: "caesar", full_name: "Caesar", role: "super_admin" } : { id: 1, username: "yusuf", full_name: "Yusuf", role: "admin" });
   }
 
   async function handleResetDemo() {
@@ -350,8 +349,8 @@ export default function App() {
       await loadData(token);
       if (page === "customers") await loadCustomers();
       if (page === "services") await loadProducts();
-      if (page === "tariffs" && user?.role === "admin") await loadZoneRates();
-      if (page === "team" && user && ["admin", "manager"].includes(user.role)) await loadTeam();
+      if (page === "tariffs" && user?.role === "super_admin") await loadZoneRates();
+      if (page === "team" && user?.role === "super_admin") await loadTeam();
       if (page === "finance") { await loadReport(); await loadExpenses(); }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Yangilash amalga oshmadi");
@@ -616,7 +615,7 @@ export default function App() {
   async function handleOpenShift() {
     setBusy(true); setError("");
     try {
-      await api<Shift>("/cashier-shifts", token, { method: "POST", body: JSON.stringify({ opening_cash: Number(openingCash) }) }, apiBase);
+      await api<Shift>("/cashier-shifts", token, { method: "POST", body: JSON.stringify({}) }, apiBase);
       await loadData(token!);
     } catch (e) { setError(e instanceof Error ? e.message : "Smena ochilmadi"); }
     finally { setBusy(false); }
@@ -624,6 +623,11 @@ export default function App() {
 
   async function handleCloseShift() {
     if (!shift) return;
+    const expectedCash = Number(shift.expected_cash ?? 0);
+    if (actualCash.trim() && Number(actualCash) < expectedCash && !discrepancyReason.trim()) {
+      setError("Naqd pul kamomadi bo'lsa, sababini kiriting.");
+      return;
+    }
     setBusy(true); setError("");
     try {
       await api<Shift>(`/cashier-shifts/${shift.id}/close`, token, {
@@ -927,8 +931,11 @@ export default function App() {
           <Text style={styles.brand}>GAME CLUB</Text>
           <Text style={styles.heading}>Boshqaruv paneli</Text>
           <Text style={styles.muted}>Klub boshqaruv paneli. Haqiqiy serverga ulanmasdan ko‘rish uchun demo rejimini oching.</Text>
-          <Pressable style={[styles.primaryButton, { backgroundColor: "#38321a", marginTop: 18 }]} onPress={handleDemoLogin}>
-            <Text style={[styles.primaryText, { color: "#e8c82f" }]}>Demo rejimida ko‘rish</Text>
+          <Pressable style={[styles.primaryButton, { backgroundColor: "#38321a", marginTop: 18 }]} onPress={() => handleDemoLogin("admin")}>
+            <Text style={[styles.primaryText, { color: "#e8c82f" }]}>Admin demo — Yusuf</Text>
+          </Pressable>
+          <Pressable style={[styles.secondaryButton, { alignSelf: "stretch", marginTop: 9 }]} onPress={() => handleDemoLogin("super_admin")}>
+            <Text style={styles.buttonText}>Super Admin demo — Caesar</Text>
           </Pressable>
           <Pressable onPress={() => setShowServerLogin((current) => !current)} style={{ alignSelf: "center", padding: 10, marginTop: 12 }}>
             <Text style={styles.link}>{showServerLogin ? "Server orqali kirishni yopish" : "Xodimlar uchun server orqali kirish"}</Text>
@@ -950,9 +957,147 @@ export default function App() {
   }
 
   const active = sessions.length;
-  const canManagePC = user.role === "admin" || user.role === "manager";
+  const canManagePC = user.role === "admin" || user.role === "super_admin";
   const online = pcs.filter((pc) => pc.connection_status === "online").length;
   const free = pcs.filter((pc) => pc.connection_status === "online" && pc.operational_status === "active" && !sessions.some((s) => s.pc_id === pc.id) && !reservations.some((item) => item.pc_id === pc.id && item.status === "reserved")).length;
+
+  const mapZones = [...zones].sort((a, b) => {
+    const rank = (zone: Zone) => {
+      const key = (zone.code + " " + zone.name).toLowerCase();
+      return key.includes("main") ? 0 : key.includes("pro") ? 1 : key.includes("top") ? 2 : key.includes("elite") ? 3 : 4;
+    };
+    return rank(a) - rank(b);
+  });
+  const mapPcStatus = (pc: PC) => {
+    if (sessions.some((session) => session.pc_id === pc.id)) return "busy";
+    if (reservations.some((reservation) => reservation.pc_id === pc.id && reservation.status === "reserved")) return "reserved";
+    if (pc.connection_status !== "online" || pc.operational_status === "locked") return "offline";
+    return "free";
+  };
+  const toggleMapPc = (pc: PC) => {
+    if (busy) return;
+    setSelectedPcIds((current) => current.includes(pc.id)
+      ? current.filter((id) => id !== pc.id)
+      : current.length < 64 ? [...current, pc.id] : current);
+  };
+  const renderMapPc = (pc: PC, compact = false) => {
+    const status = mapPcStatus(pc);
+    const selected = selectedPcIds.includes(pc.id);
+    const statusText = status === "busy" ? "Band" : status === "reserved" ? "Bron" : status === "offline" ? (pc.operational_status === "locked" ? "Blok" : "Offline") : "Bo'sh";
+    return (
+      <Pressable
+        key={pc.id}
+        accessibilityRole="button"
+        accessibilityState={{ selected, disabled: busy }}
+        onPress={() => toggleMapPc(pc)}
+        disabled={busy}
+        style={[
+          styles.mapPc,
+          compact && styles.mapPcCompact,
+          status === "busy" && styles.mapPcBusy,
+          status === "reserved" && styles.mapPcReserved,
+          status === "offline" && styles.mapPcOffline,
+          status === "free" && styles.mapPcFree,
+          selected && styles.mapPcSelected,
+          status !== "free" && styles.mapPcUnavailable,
+        ]}
+      >
+        <Text numberOfLines={1} style={styles.mapPcNumber}>PC {pc.pc_number}</Text>
+        <Text numberOfLines={1} style={styles.mapPcStatus}>{selected ? "✓ Tanlandi" : statusText}</Text>
+      </Pressable>
+    );
+  };
+  const stopSelectedMapSessions = () => {
+    const selectedSessions = sessions.filter((session) => selectedPcIds.includes(session.pc_id));
+    if (!selectedSessions.length) { setError("Tanlangan PC’larda faol seans yo‘q."); return; }
+    if (selectedSessions.length === 1) { setPendingClose({ session: selectedSessions[0], group: false }); return; }
+    const groupId = selectedSessions[0].group_id;
+    const sameGroup = selectedSessions.every((session) => session.group_id === groupId);
+    const completeGroup = sameGroup && sessions.filter((session) => session.group_id === groupId).length === selectedSessions.length;
+    if (completeGroup) { setPendingClose({ session: selectedSessions[0], group: true }); return; }
+    setError("Bir nechta seansni yopish uchun bitta guruhdagi barcha faol PC’larni belgilang yoki bittasini tanlang.");
+  };
+  const wakeSelectedMapPcs = async () => {
+    if (!canManagePC) { setError("PC’larni yoqish uchun administrator yoki menejer huquqi kerak."); return; }
+    const targets = pcs.filter((pc) => selectedPcIds.includes(pc.id) && (pc.connection_status !== "online" || pc.operational_status === "locked"));
+    if (!targets.length) { setError("Tanlangan PC’lar orasida yoqish yoki blokdan chiqarish kerak bo‘lgan kompyuter yo‘q."); return; }
+    setBusy(true); setError("");
+    try {
+      for (const pc of targets) {
+        if (pc.connection_status !== "online") {
+          await api("/venue/pcs/" + pc.id + "/wake", token, { method: "POST" }, apiBase);
+        } else {
+          await api("/venue/pcs/" + pc.id + "/commands", token, { method: "POST", body: JSON.stringify({ command_type: "unlock", confirm_active_session: false }) }, apiBase);
+        }
+      }
+      await loadData(token!);
+      setError(targets.length + " ta PC uchun yoqish/ochish buyrug‘i yuborildi.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Tanlangan PC’larni yoqib bo‘lmadi"); }
+    finally { setBusy(false); }
+  };
+  const shutdownSelectedMapPcs = () => {
+    if (!canManagePC) { setError("PC’larni o‘chirish uchun administrator yoki menejer huquqi kerak."); return; }
+    const targets = pcs.filter((pc) => selectedPcIds.includes(pc.id) && !sessions.some((session) => session.pc_id === pc.id));
+    const skipped = pcs.filter((pc) => selectedPcIds.includes(pc.id) && sessions.some((session) => session.pc_id === pc.id)).length;
+    if (!targets.length) { setError("Tanlangan PC’larda faol seans bor. Avval seansni yoping."); return; }
+    const message = targets.length + " ta PC o‘chiriladi." + (skipped ? " Faol seansli " + skipped + " ta PC o‘tkazib yuboriladi." : "") + " Davom etilsinmi?";
+    const submit = async () => {
+      setBusy(true); setError("");
+      try {
+        for (const pc of targets) {
+          await api("/venue/pcs/" + pc.id + "/commands", token, { method: "POST", body: JSON.stringify({ command_type: "shutdown", confirm_active_session: false }) }, apiBase);
+        }
+        await loadData(token!);
+        setError(targets.length + " ta PC uchun o‘chirish buyrug‘i yuborildi." + (skipped ? " " + skipped + " ta faol seansli PC o‘tkazib yuborildi." : ""));
+      } catch (e) { setError(e instanceof Error ? e.message : "Tanlangan PC’larni o‘chirib bo‘lmadi"); }
+      finally { setBusy(false); }
+    };
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && window.confirm(message)) void submit();
+    } else {
+      Alert.alert("Tasdiqlash", message, [
+        { text: "Bekor qilish", style: "cancel" },
+        { text: "O‘chirish", style: "destructive", onPress: () => { void submit(); } },
+      ]);
+    }
+  };
+  const selectedMapPcs = pcs.filter((pc) => selectedPcIds.includes(pc.id));
+  const canStartSelectedMapPcs = selectedMapPcs.length > 0 && selectedMapPcs.every((pc) => mapPcStatus(pc) === "free" && pc.operational_status === "active") && Boolean(shift) && !busy;
+  const renderMapZone = (zone: Zone) => {
+    const zonePcs = pcs.filter((pc) => pc.zone_id === zone.id).sort((a, b) => a.pc_number - b.pc_number);
+    const busyCount = zonePcs.filter((pc) => mapPcStatus(pc) === "busy").length;
+    const freeCount = zonePcs.filter((pc) => mapPcStatus(pc) === "free").length;
+    const reservedCount = zonePcs.filter((pc) => mapPcStatus(pc) === "reserved").length;
+    const offlineCount = zonePcs.filter((pc) => mapPcStatus(pc) === "offline").length;
+    const isMain = ((zone.code + " " + zone.name).toLowerCase()).includes("main");
+    return (
+      <View key={zone.id} style={styles.mapZone}>
+        <View style={styles.mapZoneHeader}>
+          <Text style={styles.mapZoneTitle}>{zone.name}</Text>
+          <Text style={styles.mapZoneMeta}>{busyCount} band · {freeCount} bo'sh · {reservedCount} bron · {offlineCount} offline</Text>
+          <Text style={styles.mapZoneHz}>{zonePcs.length} PC · {zone.monitor_hz} Hz</Text>
+        </View>
+        {isMain ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator nestedScrollEnabled>
+            <View style={[styles.mapMainRows, { width: 680 }]}>
+              {[0, 1, 2, 3].map((row) => {
+                const rowPcs = zonePcs.slice(row * 10, row * 10 + 10);
+                return (
+                  <View key={row} style={styles.mapMainRow}>
+                    <View style={styles.mapPcRow}>{rowPcs.slice(0, 5).map((pc) => renderMapPc(pc))}</View>
+                    <View style={styles.mapAisle}><Text style={styles.mapAisleText}>YO'LAK</Text></View>
+                    <View style={styles.mapPcRow}>{rowPcs.slice(5, 10).map((pc) => renderMapPc(pc))}</View>
+                  </View>
+                );
+              })}
+            </View>
+          </ScrollView>
+        ) : (
+          <View style={styles.mapMiniGrid}>{zonePcs.map((pc) => renderMapPc(pc, true))}</View>
+        )}
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -973,7 +1118,7 @@ export default function App() {
         </View>
       </View>
       <View style={styles.tabs}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabContent}>
-        {(["overview", "pcs", "reservations", "customers", "services", "tariffs", "team", "finance"] as Page[]).filter((key) => (key !== "finance" || canManagePC) && (key !== "tariffs" || user.role === "admin") && (key !== "team" || canManagePC) && (key !== "reservations" || (canManagePC && token === "701-DEMO"))).map((key) => (
+        {(["overview", "pcs", "reservations", "customers", "services", "tariffs", "team", "finance"] as Page[]).filter((key) => (key !== "finance" || canManagePC) && (key !== "tariffs" || user.role === "super_admin") && (key !== "team" || user.role === "super_admin") && (key !== "reservations" || (canManagePC && token === "701-DEMO"))).map((key) => (
           <Pressable key={key} onPress={() => setPage(key)} accessibilityRole="button" accessibilityState={{ selected: page === key }} style={[styles.tab, page === key && styles.tabActive]}>
             <Text numberOfLines={1} style={[styles.tabText, page === key && styles.tabTextActive]}>{({ overview: "Bosh sahifa", pcs: "Kompyuterlar", reservations: "Bronlar", customers: "Mijozlar", services: "Savdo", tariffs: "Tariflar", team: "Jamoa", finance: "Hisobot" })[key]}</Text>
           </Pressable>
@@ -990,17 +1135,59 @@ export default function App() {
             <Metric label="Bo'sh PC" value={String(free)} />
             <Metric label="Online" value={String(online)} />
           </View>
+          <View style={styles.mapPanel}>
+            <View style={styles.mapPanelHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.mapPanelTitle}>Kompyuter xaritasi</Text>
+                <Text style={styles.mapPanelHint}>PC kartasining ustiga bosing — tanlanadi. Bir nechta PC’ni ketma-ket belgilash mumkin.</Text>
+              </View>
+              <Text style={styles.mapSelectedCount}>{selectedPcIds.length} ta tanlangan</Text>
+            </View>
+            <View style={styles.mapLegend}>
+              <View style={styles.mapLegendItem}><View style={[styles.mapLegendDot, styles.mapLegendBusy]} /><Text style={styles.mapLegendText}>Band</Text></View>
+              <View style={styles.mapLegendItem}><View style={[styles.mapLegendDot, styles.mapLegendReserved]} /><Text style={styles.mapLegendText}>Bron</Text></View>
+              <View style={styles.mapLegendItem}><View style={[styles.mapLegendDot, styles.mapLegendFree]} /><Text style={styles.mapLegendText}>Bo'sh</Text></View>
+              <View style={styles.mapLegendItem}><View style={[styles.mapLegendDot, styles.mapLegendOffline]} /><Text style={styles.mapLegendText}>Offline</Text></View>
+            </View>
+            <View style={styles.mapFloor}>
+              <View style={styles.mapMainColumn}>
+                {mapZones.filter((zone) => ((zone.code + " " + zone.name).toLowerCase()).includes("main")).map(renderMapZone)}
+              </View>
+              <View style={styles.mapSideZones}>
+                {mapZones.filter((zone) => !((zone.code + " " + zone.name).toLowerCase()).includes("main")).map(renderMapZone)}
+              </View>
+            </View>
+            <View style={styles.mapActions}>
+              <Pressable style={[styles.mapActionButton, styles.mapStartButton, !canStartSelectedMapPcs && styles.mapStartDisabled]} onPress={() => { setError(""); setSessionStartModalOpen(true); }} disabled={!canStartSelectedMapPcs}>
+                <Text style={styles.mapStartText}>Start</Text>
+              </Pressable>
+              <Pressable style={[styles.mapActionButton, styles.mapStopButton]} onPress={stopSelectedMapSessions} disabled={!selectedPcIds.length || busy}>
+                <Text style={styles.mapActionText}>Stop</Text>
+              </Pressable>
+              <Pressable style={[styles.mapActionButton, styles.mapPowerButton]} onPress={() => void wakeSelectedMapPcs()} disabled={!selectedPcIds.length || busy || !canManagePC}>
+                <Text style={styles.mapActionText}>Yoqish</Text>
+              </Pressable>
+              <Pressable style={[styles.mapActionButton, styles.mapShutdownButton]} onPress={shutdownSelectedMapPcs} disabled={!selectedPcIds.length || busy || !canManagePC}>
+                <Text style={styles.mapActionText}>O‘chirish</Text>
+              </Pressable>
+              <Pressable style={styles.mapClearButton} onPress={() => setSelectedPcIds([])} disabled={!selectedPcIds.length || busy}>
+                <Text style={styles.mapClearText}>Tanlovni tozalash</Text>
+              </Pressable>
+            </View>
+            {!shift && <Text style={styles.mapFootnote}>Seans boshlash uchun avval kassir smenasini oching.</Text>}
+            {selectedPcIds.length > 0 && !canStartSelectedMapPcs && <Text style={styles.mapFootnote}>Start uchun faqat bo‘sh va online PC’larni belgilang.</Text>}
+          </View>
+
           <Text style={styles.sectionTitle}>Kassir smenasi</Text>
           {!shift ? <View style={styles.rowCard}>
             <Text style={styles.muted}>Ochiq smena yo'q. Moliyaviy amallar uchun smena oching.</Text>
-            <TextInput style={styles.input} value={openingCash} onChangeText={setOpeningCash} keyboardType="numeric" placeholder="Boshlang'ich naqd pul" placeholderTextColor="#737d8c" />
             <Pressable style={styles.primaryButton} onPress={handleOpenShift} disabled={busy}><Text style={styles.primaryText}>Smenani ochish</Text></Pressable>
           </View> : <View style={styles.rowCard}>
             <Text style={styles.cardTitle}>Smena #{shift.id} · OCHIQ</Text>
             <Text style={styles.muted}>Kutilayotgan naqd: {money(shift.expected_cash ?? shift.opening_cash)} · Karta: {money(shift.expected_card ?? 0)}</Text>
             <TextInput style={styles.input} value={actualCash} onChangeText={setActualCash} keyboardType="numeric" placeholder="Hisoblangan naqd pul" placeholderTextColor="#737d8c" />
             <TextInput style={styles.input} value={actualCard} onChangeText={setActualCard} keyboardType="numeric" placeholder="Hisoblangan karta" placeholderTextColor="#737d8c" />
-            <TextInput style={styles.input} value={discrepancyReason} onChangeText={setDiscrepancyReason} placeholder="Farq bo'lsa, sababi" placeholderTextColor="#737d8c" />
+            {actualCash.trim() !== "" && Number(actualCash) < Number(shift.expected_cash ?? 0) && <TextInput style={styles.input} value={discrepancyReason} onChangeText={setDiscrepancyReason} placeholder="Naqd pul kamomadi sababi (majburiy)" placeholderTextColor="#737d8c" />}
             <Pressable style={styles.secondaryButton} onPress={handleCloseShift} disabled={busy || actualCash.trim() === "" || actualCard.trim() === ""}><Text style={styles.buttonText}>Smenani yopish</Text></Pressable>
           </View>}
           <Text style={styles.sectionTitle}>Zonalar</Text>
@@ -1203,7 +1390,7 @@ export default function App() {
             <Text style={styles.muted}>Mahsulot kartasidagi kirim va tuzatish tugmalari yuqoridagi miqdor/sabab qiymatlarini ishlatadi.</Text>
           </View>}
         </>}
-        {page === "tariffs" && user.role === "admin" && <>
+        {page === "tariffs" && user.role === "super_admin" && <>
           <Text style={styles.heading}>Zona tariflari</Text>
           <Text style={styles.muted}>Har bir tarifni shu kartaning o'zida tahrirlang. Narxlar so'm/soat hisobida.</Text>
           {zoneRates.filter((rate) => rate.is_active).map((rate) => {
@@ -1215,18 +1402,14 @@ export default function App() {
             </View>;
           })}
         </>}
-        {page === "team" && canManagePC && <>
+        {page === "team" && user.role === "super_admin" && <>
           <Text style={styles.heading}>Xodimlar va audit</Text>
-          {user.role === "admin" && <View style={styles.rowCard}>
+          {user.role === "super_admin" && <View style={styles.rowCard}>
             <Text style={styles.cardTitle}>Yangi xodim</Text>
             <TextInput style={styles.input} value={staffUsername} onChangeText={setStaffUsername} autoCapitalize="none" placeholder="Login" placeholderTextColor="#737d8c" />
             <TextInput style={styles.input} value={staffFullName} onChangeText={setStaffFullName} placeholder="F.I.Sh." placeholderTextColor="#737d8c" />
             <TextInput style={styles.input} value={staffPassword} onChangeText={setStaffPassword} secureTextEntry placeholder="Parol (kamida 12 belgi)" placeholderTextColor="#737d8c" />
-            <View style={styles.buttonRow}>
-              <Pressable style={[styles.secondaryButton, staffRole === "cashier" && styles.selectedButton]} onPress={() => setStaffRole("cashier")}><Text style={styles.buttonText}>Kassir</Text></Pressable>
-              <Pressable style={[styles.secondaryButton, staffRole === "manager" && styles.selectedButton]} onPress={() => setStaffRole("manager")}><Text style={styles.buttonText}>Menejer</Text></Pressable>
-              <Pressable style={[styles.secondaryButton, staffRole === "admin" && styles.selectedButton]} onPress={() => setStaffRole("admin")}><Text style={styles.buttonText}>Admin</Text></Pressable>
-            </View>
+            <Text style={styles.muted}>Yangi hisob turi: Admin. Super Admin hisobi alohida boshqariladi.</Text>
             <Pressable style={styles.primaryButton} onPress={handleCreateStaff} disabled={busy}><Text style={styles.primaryText}>Xodimni yaratish</Text></Pressable>
           </View>}
           <Text style={styles.sectionTitle}>Xodimlar ({staffUsers.length})</Text>
@@ -1523,4 +1706,56 @@ const styles = StyleSheet.create({
   pcWarningMessage: { color: "#f3f4f6", fontSize: 14, fontWeight: "700", textAlign: "center", lineHeight: 21, marginTop: 10 },
   sessionStartModalCard: { maxHeight: "88%" },
   sessionStartScroll: { maxHeight: "62%", flexGrow: 0, flexShrink: 1 },
+  mapPanel: { backgroundColor: "#15191f", borderColor: "#343c48", borderWidth: 1, borderRadius: 14, padding: 14, marginTop: 18 },
+  mapPanelHeader: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10, marginBottom: 12 },
+  mapPanelTitle: { color: "#f3f4f6", fontSize: 17, fontWeight: "900" },
+  mapPanelHint: { color: "#929ba8", fontSize: 10, lineHeight: 15, marginTop: 4 },
+  mapSelectedCount: { color: "#f5c400", fontSize: 11, fontWeight: "900", textAlign: "right" },
+  mapLegend: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 12 },
+  mapLegendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+  mapLegendDot: { width: 9, height: 9, borderRadius: 3 },
+  mapLegendBusy: { backgroundColor: "#ffd34e" },
+  mapLegendReserved: { backgroundColor: "#318ed9" },
+  mapLegendFree: { backgroundColor: "#858e99" },
+  mapLegendOffline: { backgroundColor: "#e2535e" },
+  mapLegendText: { color: "#aab3bf", fontSize: 10 },
+  mapFloor: { flexDirection: "column", gap: 14 },
+  mapFloorWide: { flexDirection: "row", alignItems: "flex-start" },
+  mapMainColumn: { width: "100%" },
+  mapMainColumnWide: { flex: 1.75, minWidth: 0 },
+  mapSideZones: { width: "100%", gap: 14 },
+  mapSideZonesWide: { width: 330, flexShrink: 0 },
+  mapZone: { backgroundColor: "#11151a", borderColor: "#454e5a", borderWidth: 1, borderRadius: 13, padding: 12, minWidth: 0 },
+  mapZoneHeader: { marginBottom: 11 },
+  mapZoneTitle: { color: "#f2f3f5", fontSize: 14, fontWeight: "900" },
+  mapZoneMeta: { color: "#a3adba", fontSize: 9, marginTop: 3 },
+  mapZoneHz: { color: "#7f8997", fontSize: 9, marginTop: 2 },
+  mapMainRows: { gap: 8, paddingBottom: 2 },
+  mapMainRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 1 },
+  mapPcRow: { flex: 1, flexDirection: "row", gap: 7 },
+  mapAisle: { width: 32, height: 68, borderLeftWidth: 1, borderRightWidth: 1, borderStyle: "dashed", borderColor: "#454d58", alignItems: "center", justifyContent: "center" },
+  mapAisleText: { color: "#77818e", fontSize: 8, fontWeight: "800", letterSpacing: 1, transform: [{ rotate: "-90deg" }] },
+  mapMiniGrid: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
+  mapPc: { flex: 1, minWidth: 0, minHeight: 68, paddingVertical: 9, paddingHorizontal: 3, borderRadius: 8, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  mapPcCompact: { flexBasis: "18%", flexGrow: 0, minHeight: 64, paddingVertical: 8, paddingHorizontal: 2 },
+  mapPcBusy: { backgroundColor: "#a97808", borderColor: "#ffd34e" },
+  mapPcReserved: { backgroundColor: "#12365a", borderColor: "#2878bc" },
+  mapPcFree: { backgroundColor: "#353b44", borderColor: "#59616c" },
+  mapPcOffline: { backgroundColor: "#4b2025", borderColor: "#b44a55" },
+  mapPcSelected: { borderColor: "#f5c400", borderWidth: 2, shadowColor: "#f5c400", shadowOpacity: 0.45, shadowRadius: 7, elevation: 5 },
+  mapPcUnavailable: { opacity: 0.88 },
+  mapPcNumber: { color: "#fff", fontSize: 10, fontWeight: "900", textAlign: "center" },
+  mapPcStatus: { color: "#d0d5dc", fontSize: 8, marginTop: 4, textAlign: "center", fontWeight: "700" },
+  mapActions: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 12 },
+  mapActionButton: { paddingVertical: 10, paddingHorizontal: 13, borderRadius: 8, borderWidth: 1 },
+  mapActionText: { color: "#f2f3f5", fontSize: 11, fontWeight: "900" },
+  mapStopButton: { backgroundColor: "#2d1b1e", borderColor: "#66383d" },
+  mapPowerButton: { backgroundColor: "#202b24", borderColor: "#3d7455" },
+  mapShutdownButton: { backgroundColor: "#2d1b1e", borderColor: "#66383d" },
+  mapClearButton: { backgroundColor: "#20242b", borderColor: "#3b4551", borderWidth: 1, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8 },
+  mapClearText: { color: "#d2d8e0", fontSize: 11, fontWeight: "800" },
+  mapStartButton: { backgroundColor: "#f5c400", borderColor: "#f5c400", borderWidth: 1, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8 },
+  mapStartDisabled: { opacity: 0.4 },
+  mapStartText: { color: "#141414", fontSize: 11, fontWeight: "900" },
+  mapFootnote: { color: "#e5c95a", fontSize: 10, marginTop: 8 },
 });
