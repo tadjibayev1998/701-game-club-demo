@@ -59,7 +59,7 @@ const demoSeed = (): DemoState => {
   ];
   return {
     zones, pcs, sessions, reservations: [], customers, customerLogins: customers.map((customer) => customer.username), products,
-    shift: { id: 1, status: "closed", opening_cash: 0, expected_cash: 0, expected_card: 0, actual_cash: null, actual_card: null },
+    shift: { id: 1, status: "open", opening_cash: 0, expected_cash: 185000, expected_card: 240000, actual_cash: null, actual_card: null },
     nextId: { customer: 5, session: 10, reservation: 1, product: 5, expense: 4, staff: 4, rate: 17 },
     rates: zones.flatMap((zone) => [
       { id: zone.id * 10 + 1, zone_id: zone.id, period_code: "day", period_name: "10:00–18:00", hourly_rate: [10000, 15000, 20000, 25000][zone.id - 1], currency: "UZS", is_active: true },
